@@ -2,7 +2,6 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const fmtSize = (n) => n > 1e9 ? (n/1e9).toFixed(1)+' GB' : n > 1e6 ? (n/1e6).toFixed(1)+' MB' : n > 1e3 ? (n/1e3).toFixed(0)+' KB' : n+' B';
 const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ja-JP') : '-';
-const COLORS = { Node:'#68a063', Python:'#3776ab', Swift:'#f05138', Arduino:'#00979d', Web:'#e8a317', Notebook:'#f37726', Other:'#8e8e93' };
 let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[] };
 // 表示名: 別名があればそれ、なければフォルダ名(実体)
 const disp = (p, name) => state.aliases[p] || name;
@@ -271,20 +270,16 @@ function bindRows() {
 
 function dashboard() {
   const P = state.projects;
-  const kinds = {}; P.forEach((p) => p.kinds.forEach((k) => kinds[k] = (kinds[k] || 0) + 1));
   const withReadme = P.filter((p) => p.hasReadme).length, withClaude = P.filter((p) => p.hasClaudeMd).length;
   const total = P.reduce((a, p) => a + p.size, 0);
-  const maxK = Math.max(1, ...Object.values(kinds));
   const sorted = [...P].sort((a, b) => state.sort === 'name' ? a.name.localeCompare(b.name) : state.sort === 'size' ? b.size - a.size : b.updated - a.updated);
   return `<div class="cards">
     <div class="card"><b>${P.length}</b><span>プロジェクト</span></div>
     <div class="card"><b>${withReadme}</b><span>README あり</span></div>
     <div class="card"><b>${withClaude}</b><span>CLAUDE.md あり</span></div>
     <div class="card"><b>${fmtSize(total)}</b><span>走査対象の合計</span></div></div>
-    <h2>種別</h2>${Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,n]) =>
-      `<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="width:70px">${k}</span><div class="bar" style="width:${n/maxK*60}%;background:${COLORS[k]}"></div><span class="mut">${n}</span></div>`).join('')}
-    <h2>プロジェクト一覧</h2><table><tr><th data-s="name">名前</th><th>説明</th><th>種別</th><th data-s="updated">更新</th><th data-s="size">サイズ</th><th>ファイル</th></tr>
-    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${p.kinds.map((k)=>`<span class="tag">${k}</span>`).join('')}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
+    <h2>プロジェクト一覧</h2><table><tr><th data-s="name">名前</th><th>説明</th><th data-s="updated">更新</th><th data-s="size">サイズ</th><th>ファイル</th></tr>
+    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
     <p class="mut">フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。除外: node_modules / .git / venv / 大型ツール等。1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
@@ -305,7 +300,7 @@ function treemap() {
   items.forEach((i) => { if (row.length && worst([...row, i]) > worst(row)) flush(); row.push(i); });
   if (row.length) flush();
   return `<h2>ファイル数でのツリーマップ(クリックで詳細)</h2><svg width="100%" viewBox="0 0 ${W} ${H}">${out.map(([i, rx, ry, rw, rh]) =>
-    `<g class="tm" data-p="${esc(i.p.path)}"><rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${COLORS[i.p.kinds[0]]}" stroke="#fff"/>${rw > 60 && rh > 16 ? `<text x="${rx+4}" y="${ry+13}" style="fill:#fff">${esc(disp(i.p.path, i.p.name).slice(0, Math.floor(rw/6.5)))}</text>` : ''}<title>${esc(disp(i.p.path, i.p.name))} (${esc(i.p.name)}) ${i.p.fileCount}ファイル</title></g>`).join('')}</svg>`;
+    `<g class="tm" data-p="${esc(i.p.path)}"><rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="#0a64d8" stroke="#fff"/>${rw > 60 && rh > 16 ? `<text x="${rx+4}" y="${ry+13}" style="fill:#fff">${esc(disp(i.p.path, i.p.name).slice(0, Math.floor(rw/6.5)))}</text>` : ''}<title>${esc(disp(i.p.path, i.p.name))} (${esc(i.p.name)}) ${i.p.fileCount}ファイル</title></g>`).join('')}</svg>`;
 }
 
 function timeline() {
@@ -313,7 +308,7 @@ function timeline() {
   const byMonth = {};
   P.forEach((p) => { const d = new Date(p.updated), k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; (byMonth[k] ||= []).push(p); });
   return `<h2>最終更新の月別</h2>` + Object.entries(byMonth).sort((a,b)=>b[0].localeCompare(a[0])).map(([m, ps]) =>
-    `<h2>${m} <span class="mut">(${ps.length})</span></h2>${ps.map((p)=>`<span class="tag" data-p="${esc(p.path)}" title="${esc(p.name)}" style="cursor:pointer;border-color:${COLORS[p.kinds[0]]}">${esc(disp(p.path, p.name))}</span>`).join('')}`).join('');
+    `<h2>${m} <span class="mut">(${ps.length})</span></h2>${ps.map((p)=>`<span class="tag" data-p="${esc(p.path)}" title="${esc(p.name)}" style="cursor:pointer">${esc(disp(p.path, p.name))}</span>`).join('')}`).join('');
 }
 
 // ~/Dev/<プロジェクト>/… を konoha://<プロジェクトのホスト>/… に変換(そのプロジェクトの外は読めない)
@@ -370,7 +365,7 @@ async function showHtml({ title, htmlPath, dir, proj, readme, claude, aliasPath 
   state.sel = htmlPath;
   const src = (await window.dev.readText(htmlPath)) ?? '';
   const tabs = ['表示'].concat(readme ? ['README'] : []).concat(claude ? ['CLAUDE.md'] : []);
-  $('#view').innerHTML = `<div class="bar2"><b id="ttl">${aliasPath ? dispHtml(aliasPath, title) : esc(title)}</b> ${proj ? proj.kinds.map((k)=>`<span class="tag">${k}</span>`).join('') : ''}
+  $('#view').innerHTML = `<div class="bar2"><b id="ttl">${aliasPath ? dispHtml(aliasPath, title) : esc(title)}</b>
     <span class="sp"></span><button id="js">JS: ${jsOn ? 'ON' : 'OFF'}</button></div>
     ${tabs.length > 1 ? `<div class="bar2">${tabs.map((t, n) => `<button class="tb${n ? '' : ' on'}" data-t="${t}">${t}</button>`).join('')}</div>` : ''}
     ${aliasPath ? descHtml(aliasPath) : ''}<div id="pane"></div>`;
@@ -397,7 +392,7 @@ async function _openProject(p) {
   if (proj.hasIndexHtml) return showHtml({ title: proj.name, aliasPath: p, htmlPath: p + '/index.html', dir: p, proj, readme, claude });
   state.sel = p;
   $('#view').innerHTML = `<h2 style="font-size:20px;margin-top:0"><span id="ttl">${dispHtml(p, proj.name)}</span></h2>
-    <p>${proj.kinds.map((k)=>`<span class="tag">${k}</span>`).join('')} <span class="mut">更新 ${fmtDate(proj.updated)} ・ ${proj.fileCount}${proj.truncated?'+':''}ファイル ・ ${fmtSize(proj.size)}</span></p>
+    <p><span class="mut">更新 ${fmtDate(proj.updated)} ・ ${proj.fileCount}${proj.truncated?'+':''}ファイル ・ ${fmtSize(proj.size)}</span></p>
     ${descHtml(p)}
     ${readme ? `<h2>README</h2>${renderMd(readme, p)}` : '<p class="mut">README なし</p>'}
     ${claude ? `<h2>CLAUDE.md</h2>${renderMd(claude, p)}` : ''}`;

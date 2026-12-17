@@ -12,18 +12,6 @@ const MAX_DEPTH = 4;
 
 function isExcluded(name) { return EXCLUDE.has(name); }
 
-function detectKinds(names) {
-  const k = [];
-  const has = (n) => names.includes(n);
-  if (has('package.json')) k.push('Node');
-  if (names.some((n) => n.endsWith('.py')) || has('requirements.txt') || has('pyproject.toml')) k.push('Python');
-  if (names.some((n) => n.endsWith('.xcodeproj')) || has('project.yml') || has('Package.swift')) k.push('Swift');
-  if (names.some((n) => n.endsWith('.ino'))) k.push('Arduino');
-  if (has('index.html') || names.some((n) => n.endsWith('.html'))) k.push('Web');
-  if (names.some((n) => n.endsWith('.ipynb'))) k.push('Notebook');
-  return k.length ? k : ['Other'];
-}
-
 function walkCount(dir, depth, state) {
   if (depth > MAX_DEPTH || state.count >= MAX_FILES) return;
   let ents;
@@ -56,7 +44,6 @@ function scanProject(root, name) {
   return {
     name,
     path: dir,
-    kinds: detectKinds(top),
     hasReadme: top.some((n) => /^readme/i.test(n)),
     hasClaudeMd: top.includes('CLAUDE.md'),
     hasIndexHtml: top.includes('index.html'),
