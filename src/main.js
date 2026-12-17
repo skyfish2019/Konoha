@@ -1,0 +1,287 @@
+const { app, BrowserWindow, ipcMain, shell, protocol, net, Menu, dialog, session, webFrameMain } = require('electron');
+const { pathToFileURL } = require('url');
+const { execFile } = require('child_process');
+const { terminalArgs } = require('./terminal');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { scanRoot, listDir } = require('./scanner');
+const { faviconFor } = require('./favicon');
+const { hostFor } = require('./viewhost');
+
+const ROOT = path.join(os.homedir(), 'Dev');
+const MAX_READ = 512 * 1024;
+
+// ROOT配下のパスだけ許可(パストラバーサル対策)
+function inRoot(p) {
+  const r = path.resolve(String(p));
+  return r === ROOT || r.startsWith(ROOT + path.sep);
+}
+
+// 読み取り系は、シンボリックリンクを解決した実体のパスで判定する(~/.ssh などへのリンクで外に出さない)
+let ROOT_REAL = ROOT;
+try { ROOT_REAL = fs.realpathSync(ROOT); } catch {}
+function realInRoot(p) {
+  try {
+    const r = fs.realpathSync(String(p));
+    return r === ROOT_REAL || r.startsWith(ROOT_REAL + path.sep);
+  } catch { return false; }
+}
+
+// konoha://<プロジェクトのホスト>/<プロジェクト内パス> 。ホストが ~/Dev 直下の1フォルダに対応し、そこより外は配信しない。
+// (host === 'root' は ~/Dev 直下のファイル(ルートの .md の画像など)専用で、サブフォルダは配信しない)
+protocol.registerSchemesAsPrivileged([{ scheme: 'konoha', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+
+let hostCache = { at: 0, map: new Map() };
+function rootForHost(host) {
+  if (host === 'root') return ROOT_REAL;
+  if (Date.now() - hostCache.at > 5000 || !hostCache.map.has(host)) {
+    const map = new Map();
+    try { for (const e of fs.readdirSync(ROOT_REAL, { withFileTypes: true })) if (e.isDirectory() || e.isSymbolicLink()) map.set(hostFor(e.name), path.join(ROOT_REAL, e.name)); } catch {}
+    hostCache = { at: Date.now(), map };
+  }
+  const d = hostCache.map.get(host);
+  if (!d) return null;
+  try { const r = fs.realpathSync(d); return realInRoot(r) && fs.statSync(r).isDirectory() ? r : null; } catch { return null; }
+}
+
+// konoha:// URL → 実ファイルのパス(Markdown へのリンクを Konoha の Markdown ビューアで開くために使う)
+function pathFromViewUrl(url) {
+  try {
+    const u = new URL(url); const root = rootForHost(u.hostname); if (!root) return null;
+    const p = fs.realpathSync(path.join(root, decodeURIComponent(u.pathname)));
+    return (p === root || p.startsWith(root + path.sep)) ? p : null;
+  } catch { return null; }
+}
+
+async function serveLocal(req) {
+  const deny = (s, t) => new Response(t, { status: s });
+  try {
+    const u = new URL(req.url);
+    const rootDir = rootForHost(u.hostname);
+    if (!rootDir) return deny(404, 'not found');
+    const within = (x) => x === rootDir || x.startsWith(rootDir + path.sep);
+    let p = fs.realpathSync(path.join(rootDir, decodeURIComponent(u.pathname))); // 不正な % は例外 → 404 / '..' は within で拒否
+    if (!within(p)) return deny(403, 'forbidden'); // プロジェクトの外(シンボリックリンク経由を含む)は読ませない
+    if (fs.statSync(p).isDirectory()) { p = fs.realpathSync(path.join(p, 'index.html')); if (!within(p)) return deny(403, 'forbidden'); }
+    const rel = path.relative(rootDir, p).split(path.sep);
+    if (rel.some((s) => s.startsWith('.'))) return deny(403, 'forbidden'); // .env / .git / .ssh など
+    if (u.hostname === 'root' && rel.length !== 1) return deny(403, 'forbidden');
+    const range = req.headers.get('range');
+    const r = await net.fetch(pathToFileURL(p).toString(), range ? { headers: { Range: range } } : undefined);
+    const h = new Headers(r.headers);
+    h.set('Cache-Control', 'no-store');
+    // 表示枠のページの fetch/XHR/WebSocket は「自分のプロジェクトのホスト」だけ許可(他プロジェクト・外部への通信を遮断)
+    h.set('Content-Security-Policy', `connect-src konoha://${u.hostname}`);
+    return new Response(r.body, { status: r.status, headers: h });
+  } catch { return deny(404, 'not found'); }
+}
+
+// 別名はアプリ自身の設定ファイル(userData)にだけ保存する。~/Dev 側には書き込まない。
+const ALIAS_FILE = () => path.join(app.getPath('userData'), 'aliases.json');
+let aliases = {};
+function loadAliases() { try { aliases = JSON.parse(fs.readFileSync(ALIAS_FILE(), 'utf8')) || {}; } catch { aliases = {}; } }
+function saveAliases() {
+  const f = ALIAS_FILE(), tmp = f + '.tmp';
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(aliases, null, 2)); fs.renameSync(tmp, f);
+}
+// 最上位階層(~/Dev 直下)のフォルダ説明。これもアプリ自身の設定にだけ保存する。
+const DESC_FILE = () => path.join(app.getPath('userData'), 'descriptions.json');
+let descs = {};
+function loadDescs() { try { descs = JSON.parse(fs.readFileSync(DESC_FILE(), 'utf8')) || {}; } catch { descs = {}; } }
+ipcMain.handle('descs', () => descs);
+ipcMain.handle('setDesc', (_e, p, text) => {
+  const r = path.resolve(String(p));
+  if (path.dirname(r) !== ROOT) return descs; // 最上位のみ
+  const t = String(text ?? '').trim().slice(0, 2000);
+  if (t) descs[r] = t; else delete descs[r];
+  const f = DESC_FILE(), tmp = f + '.tmp';
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(descs, null, 2)); fs.renameSync(tmp, f);
+  return descs;
+});
+// 右クリックメニュー: レンダラから現在の状態を受け取り、ネイティブメニューを出す
+let ctxSpec = { canBack: false, source: null, reveal: false, alias: false, desc: false, pin: null, claude: false };
+ipcMain.on('ctx-state', (_e, s) => { ctxSpec = s || ctxSpec; });
+
+// 並び順(任意入れ替え)。mode: 'manual'(既定) | 'name'(A-Z)。親フォルダごとに子の並びを保存する。
+const ORDER_FILE = () => path.join(app.getPath('userData'), 'order.json');
+let order = { mode: 'manual', orders: {} };
+function loadOrder() {
+  try { const o = JSON.parse(fs.readFileSync(ORDER_FILE(), 'utf8')); order = { mode: o.mode === 'name' ? 'name' : 'manual', orders: o.orders || {} }; }
+  catch { order = { mode: 'manual', orders: {} }; }
+}
+ipcMain.handle('order', () => order);
+ipcMain.handle('setOrder', (_e, parent, list) => {
+  const par = path.resolve(String(parent));
+  if (!inRoot(par) || !Array.isArray(list) || list.length > 5000) return order;
+  const ok = list.map((p) => path.resolve(String(p))).filter((p) => path.dirname(p) === par); // 直下の子だけ
+  order.orders[par] = ok;
+  const f = ORDER_FILE(), tmp = f + '.tmp';
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(order, null, 2)); fs.renameSync(tmp, f);
+  return order;
+});
+// 固定フォルダ(サイドバー上部)。~/Dev 直下のフォルダだけ。順序つき。
+const PIN_FILE = () => path.join(app.getPath('userData'), 'pins.json');
+let pins = [];
+function loadPins() { try { const a = JSON.parse(fs.readFileSync(PIN_FILE(), 'utf8')); pins = Array.isArray(a) ? a : []; } catch { pins = []; } }
+ipcMain.handle('pins', () => pins);
+ipcMain.handle('setPins', (_e, list) => {
+  if (!Array.isArray(list) || list.length > 500) return pins;
+  pins = [...new Set(list.map((p) => path.resolve(String(p))).filter((p) => path.dirname(p) === ROOT))];
+  const f = PIN_FILE(), tmp = f + '.tmp';
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(pins, null, 2)); fs.renameSync(tmp, f);
+  return pins;
+});
+// 外部の Terminal で Claude Code を起動(ユーザーが右クリックで明示したときだけ)。
+// Konoha 自身は編集しない。対象は ~/Dev 配下のフォルダ(実体のパスで判定)に限る。
+ipcMain.handle('openClaude', (_e, dir) => {
+  try {
+    const real = fs.realpathSync(String(dir));
+    if (real === ROOT_REAL || !realInRoot(real) || !fs.statSync(real).isDirectory()) return false;
+    execFile('osascript', terminalArgs(real), (err) => { if (err) console.error('openClaude failed:', err.message); });
+    return true;
+  } catch { return false; }
+});
+
+// 表示中プロジェクトの変更を監視(読み取りのみ)。変わったらレンダラへ通知して自動リロード。
+let watcher = null, watchTimer = null;
+ipcMain.on('watch', (e, dir) => {
+  if (watcher) { watcher.close(); watcher = null; }
+  if (!dir) return;
+  try {
+    const real = fs.realpathSync(String(dir));
+    if (real === ROOT_REAL || !realInRoot(real)) return;
+    watcher = fs.watch(real, { recursive: true }, (_ev, f) => {
+      if (f && /(^|\/)(\.git|node_modules|\.DS_Store)(\/|$)/.test(String(f))) return;
+      clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => { if (!e.sender.isDestroyed()) e.sender.send('fs-changed'); }, 300);
+    });
+    watcher.on('error', () => { try { watcher.close(); } catch {} watcher = null; });
+  } catch { watcher = null; }
+});
+
+ipcMain.handle('aliases', () => aliases);
+ipcMain.handle('setAlias', (_e, p, name) => {
+  if (!inRoot(p)) return aliases;
+  const n = String(name ?? '').trim().slice(0, 100);
+  if (n) aliases[path.resolve(p)] = n; else delete aliases[path.resolve(p)];
+  saveAliases(); return aliases;
+});
+
+ipcMain.handle('scan', () => ({ root: ROOT, projects: scanRoot(ROOT) }));
+ipcMain.handle('listDir', (_e, p) => (realInRoot(p) ? listDir(fs.realpathSync(p)) : []));
+ipcMain.handle('readText', (_e, p) => {
+  if (!realInRoot(p)) return null; // シンボリックリンクの先が ~/Dev の外なら読まない
+  let fd = null;
+  try {
+    const rp = fs.realpathSync(p);
+    const st = fs.statSync(rp);
+    if (!st.isFile()) return null;
+    fd = fs.openSync(rp, 'r');
+    const buf = Buffer.alloc(Math.min(st.size, MAX_READ));
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.toString('utf8');
+  } catch { return null; }
+  finally { if (fd !== null) try { fs.closeSync(fd); } catch {} }
+});
+ipcMain.handle('favicon', (_e, p) => (realInRoot(p) ? faviconFor(fs.realpathSync(p)) : null));
+ipcMain.handle('reveal', (_e, p) => { if (realInRoot(p)) shell.showItemInFolder(fs.realpathSync(p)); });
+// 外部リンクは、アプリ本体(メインフレーム)からの明示操作だけ直接開く
+ipcMain.handle('openExternal', (e, url) => {
+  if (!/^https?:\/\//i.test(String(url)) || (e.senderFrame && e.senderFrame.parent)) return false;
+  shell.openExternal(String(url)); return true;
+});
+
+// 表示枠のページが外部サイトを開こうとしたときは、確認ダイアログを挟む(勝手にブラウザを開かせない)
+let confirming = false;
+async function confirmExternal(win, url) {
+  if (confirming) return; confirming = true;
+  try {
+    const { response } = await dialog.showMessageBox(win, { type: 'question', buttons: ['ブラウザで開く', 'キャンセル'], defaultId: 1, cancelId: 1, message: '表示中のページが外部サイトを開こうとしています', detail: String(url).slice(0, 300) });
+    if (response === 0) shell.openExternal(url);
+  } finally { setTimeout(() => { confirming = false; }, 1500); }
+}
+
+// ---- 表示枠(iframe)の履歴 ----
+let mainWin = null, baseIdx = null, awaitInitial = false;
+const navIdx = (wc) => { try { return wc.navigationHistory.getActiveIndex(); } catch { return 0; } };
+function sendDepth(win) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('frame-depth', baseIdx === null ? 0 : Math.max(0, navIdx(win.webContents) - baseIdx));
+}
+const childFrame = () => { try { return mainWin.webContents.mainFrame.frames.find((f) => /^konoha:/i.test(f.url)) || null; } catch { return null; } };
+ipcMain.on('frame-reset', () => { baseIdx = null; awaitInitial = true; sendDepth(mainWin); });
+ipcMain.on('frame-back', () => {
+  const wc = mainWin && mainWin.webContents;
+  if (!wc || baseIdx === null || navIdx(wc) <= baseIdx || !wc.navigationHistory.canGoBack()) return;
+  wc.navigationHistory.goBack();
+  setTimeout(() => sendDepth(mainWin), 300);
+});
+ipcMain.on('frame-reload', () => { const f = childFrame(); if (f) f.reload(); }); // 開いているページをそのまま読み直す
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1280, height: 820, title: 'Konoha',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+    },
+  });
+  const send = (id) => win.webContents.send('ctx-action', id);
+  win.webContents.on('context-menu', (_e, params) => {
+    if (params.isEditable) {
+      Menu.buildFromTemplate([{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }]).popup({ window: win });
+      return;
+    }
+    const s = ctxSpec, t = [];
+    if (params.selectionText) t.push({ role: 'copy', label: 'コピー' }, { type: 'separator' });
+    t.push({ label: '戻る', enabled: !!s.canBack, click: () => send('back') });
+    t.push({ label: '再読み込み', click: () => send('reload') });
+    t.push({ type: 'separator' });
+    if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
+    if (s.alias) t.push({ label: '別名を付ける・変更…', click: () => send('alias') });
+    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
+    if (s.pin) t.push({ label: s.pin === 'pin' ? '上部に固定' : '固定を解除', click: () => send('pin') });
+    if (s.desc) t.push({ label: '説明を編集…', click: () => send('desc') });
+    t.push({ label: 'Finderで表示', enabled: !!s.reveal, click: () => send('reveal') });
+    Menu.buildFromTemplate(t).popup({ window: win });
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) confirmExternal(win, url); return { action: 'deny' }; });
+  // アプリ本体は index.html から動かさない(ファイルのドロップ等による file:// への遷移を禁止)
+  const appUrl = pathToFileURL(path.join(__dirname, 'index.html')).toString();
+  win.webContents.on('will-navigate', (e, url) => { if (url !== appUrl) e.preventDefault(); });
+  // 表示枠内のリンク: 外部(http/https)は確認のうえ既定ブラウザで開く。フレーム内では読み込まない。
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (/^https?:/i.test(e.url)) { e.preventDefault(); if (!e.isMainFrame) confirmExternal(win, e.url); return; }
+    // 表示枠のページ内の .md リンクは、枠の中で生テキストを開かず、Konoha の Markdown ビューアで開く
+    if (!e.isMainFrame && /^konoha:/i.test(e.url) && /\.(md|markdown)(\?|#|$)/i.test(e.url)) {
+      e.preventDefault();
+      const p = pathFromViewUrl(e.url);
+      if (p) win.webContents.send('open-md', p);
+    }
+  });
+  // 表示枠(iframe)の戻る履歴は、自前のスタックではなく Chromium のセッション履歴(navigationHistory)を使う。
+  // リンク、#ハッシュ、pushState、location.replace などを、ブラウザと同じ扱いで戻れる。
+  mainWin = win;
+  const onChildNav = (pid, rid) => {
+    try {
+      const f = webFrameMain.fromId(pid, rid), top = win.webContents.mainFrame;
+      if (!f || !f.parent || f.parent.routingId !== top.routingId || f.parent.processId !== top.processId) return; // 直下の iframe だけ
+      if (awaitInitial) { awaitInitial = false; baseIdx = navIdx(win.webContents); } // 最初の読み込みは「戻る」の起点
+      sendDepth(win);
+    } catch {}
+  };
+  win.webContents.on('did-frame-navigate', (_e, url, _c, _t, isMainFrame, pid, rid) => { if (!isMainFrame && /^konoha:/i.test(url)) onChildNav(pid, rid); });
+  win.webContents.on('did-navigate-in-page', (_e, url, isMainFrame, pid, rid) => { if (!isMainFrame) onChildNav(pid, rid); });
+  win.loadFile(path.join(__dirname, 'index.html'));
+}
+
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // カメラ/位置情報などの権限要求は全て拒否
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  loadAliases(); loadDescs(); loadOrder(); loadPins(); protocol.handle('konoha', serveLocal); createWindow(); });
+app.on('window-all-closed', () => app.quit());

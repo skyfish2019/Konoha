@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+*.log
+.env
+.env.*
+# 公開リポジトリに含めない(ブログ下書き・個人用素材)
+blog/

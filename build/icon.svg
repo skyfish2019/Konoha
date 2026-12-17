@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f3a34"/>
+      <stop offset="1" stop-color="#0f1f1c"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#9be37a"/>
+      <stop offset="1" stop-color="#2fa36b"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)"/>
+  <!-- leaf -->
+  <path d="M512 184 C760 300 800 560 640 724 C590 776 540 800 512 812 C484 800 434 776 384 724 C224 560 264 300 512 184 Z" fill="url(#leaf)"/>
+  <!-- tree-shaped veins -->
+  <g fill="none" stroke="#0f1f1c" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 800 V300"/>
+    <path d="M512 640 L416 548 M512 640 L608 548"/>
+    <path d="M512 500 L440 430 M512 500 L584 430"/>
+  </g>
+  <g fill="#0f1f1c">
+    <circle cx="416" cy="548" r="28"/><circle cx="608" cy="548" r="28"/>
+    <circle cx="440" cy="430" r="24"/><circle cx="584" cy="430" r="24"/>
+    <circle cx="512" cy="300" r="26"/>
+  </g>
+</svg>

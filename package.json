@@ -1,0 +1,39 @@
+{
+  "name": "konoha",
+  "version": "0.1.0",
+  "description": "~/Dev 配下のプロジェクトをツリー+ダッシュボードで可視化する(読み取り専用)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node src/scanner.test.js && node src/favicon.test.js && node src/terminal.test.js",
+    "pack": "electron-builder --mac dir"
+  },
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.example.konoha",
+    "productName": "Konoha",
+    "files": [
+      "src/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "target": "dir",
+      "icon": "build/icon.icns",
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "選んだフォルダで Claude Code を Terminal から起動するために使います。"
+      }
+    }
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1"
+  }
+}

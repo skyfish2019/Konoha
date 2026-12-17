@@ -1,0 +1,12 @@
+const assert = require('assert');
+const os = require('os'), path = require('path'), fs = require('fs');
+const { scanRoot, listDir } = require('./scanner');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dtv-'));
+fs.mkdirSync(path.join(tmp, 'a')); fs.writeFileSync(path.join(tmp, 'a', 'index.html'), '<html>');
+fs.mkdirSync(path.join(tmp, 'node_modules')); fs.mkdirSync(path.join(tmp, '.hid'));
+const r = scanRoot(tmp);
+assert.strictEqual(r.length, 1); assert.strictEqual(r[0].name, 'a');
+assert.ok(r[0].hasIndexHtml && r[0].kinds.includes('Web'));
+assert.strictEqual(listDir(path.join(tmp, 'a')).length, 1);
+fs.rmSync(tmp, { recursive: true });
+console.log('ok');
