@@ -14,7 +14,7 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.example.konoha",
+    "appId": "io.github.skyfish2019.konoha",
     "productName": "Konoha",
     "files": [
       "src/**/*"
