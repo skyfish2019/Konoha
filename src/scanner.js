@@ -9,6 +9,8 @@ const EXCLUDE = new Set([
 ]);
 const MAX_FILES = 2000; // 1プロジェクトあたりの走査上限(停止条件)
 const MAX_DEPTH = 4;
+const DAYS_KEEP = 371; // 活動量(日別)を残す日数(約53週)
+const dayKey = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
 function isExcluded(name) { return EXCLUDE.has(name); }
 
@@ -28,6 +30,9 @@ function walkCount(dir, depth, state) {
         const st = fs.statSync(p);
         state.size += st.size;
         if (st.mtimeMs > state.latest) state.latest = st.mtimeMs;
+        const born = Math.min(st.mtimeMs, st.birthtimeMs > 0 ? st.birthtimeMs : Infinity);
+        if (born < state.started) state.started = born;
+        if (st.mtimeMs >= state.since) { const k = dayKey(st.mtimeMs); state.days[k] = (state.days[k] || 0) + 1; }
       } catch {}
     }
   }
@@ -37,10 +42,16 @@ function scanProject(root, name) {
   const dir = path.join(root, name);
   let top = [];
   try { top = fs.readdirSync(dir); } catch {}
-  const state = { count: 0, size: 0, latest: 0, truncated: false };
+  const state = { count: 0, size: 0, latest: 0, truncated: false, started: Infinity, days: {}, since: Date.now() - DAYS_KEEP * 86400000 };
   walkCount(dir, 0, state);
-  let mtime = 0;
-  try { mtime = fs.statSync(dir).mtimeMs; } catch {}
+  let mtime = 0, dirBorn = Infinity;
+  try { const s = fs.statSync(dir); mtime = s.mtimeMs; if (s.birthtimeMs > 0) dirBorn = s.birthtimeMs; } catch {}
+  // 開始日の推定: (名前に日付がなければ)ファイルとフォルダの「作成日・更新日」のうち一番古いもの(コピーや移動で新しくなることがある)
+  // フォルダ名が YYYYMMDD- で始まるときは、その日付を開始日とする(取り込んだ古いファイルに引きずられないため)
+  const nm = /^(20\d\d)(\d\d)(\d\d)-/.exec(name);
+  const named = nm ? new Date(+nm[1], +nm[2] - 1, +nm[3]) : null;
+  const nameOk = named && named.getMonth() === +nm[2] - 1 ? named.getTime() : null;
+  const started = nameOk ?? Math.min(state.started, dirBorn, mtime || Infinity);
   return {
     name,
     path: dir,
@@ -51,6 +62,8 @@ function scanProject(root, name) {
     size: state.size,
     truncated: state.truncated,
     updated: state.latest || mtime,
+    started: Number.isFinite(started) ? started : 0,
+    days: state.days,
   };
 }
 

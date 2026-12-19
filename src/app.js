@@ -2,10 +2,13 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const fmtSize = (n) => n > 1e9 ? (n/1e9).toFixed(1)+' GB' : n > 1e6 ? (n/1e6).toFixed(1)+' MB' : n > 1e3 ? (n/1e3).toFixed(0)+' KB' : n+' B';
 const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ja-JP') : '-';
-let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[] };
+let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[], ui:{ recents:[], last:null, expanded:[], side:300, sort:'updated', sortDir:'desc' } };
+const titleCache = {};
 // 表示名: 別名があればそれ、なければフォルダ名(実体)
-const disp = (p, name) => state.aliases[p] || name;
-const dispHtml = (p, name) => state.aliases[p] ? `${esc(state.aliases[p])} <span class="mut real">${esc(name)}</span>` : esc(name);
+// 別名 > index.html の <title> > フォルダ名 の順
+const shown = (p) => state.aliases[p] || titleCache[p] || '';
+const disp = (p, name) => shown(p) || name;
+const dispHtml = (p, name) => shown(p) ? `${esc(shown(p))} <span class="mut real">${esc(name)}</span>` : esc(name);
 
 // ---- ブラウザ風ナビゲーション(戻る / 再読み込み) ----
 const nav = { h: [], i: -1 };
@@ -14,10 +17,12 @@ let cur = { reveal: null, toggle: null, tab: null };
 let fh = { depth: 0 };
 const fhBack = () => fh.depth > 0 && cur.tab === '表示' && !!$('#fr');
 window.dev.onFrameDepth((n) => { fh.depth = n; pushCtx(); });
+// JavaScript の実行可否はメニュー(表示 / 右クリック)から切り替える。main が状態を持ち、ここへ通知する。
+window.dev.onJs((v) => { jsOn = v; if (cur.tab === '表示' && cur.refresh) cur.refresh(); });
 window.dev.onOpenMd((p) => openFile({ name: p.split('/').pop(), path: p }));
 let aliasTarget = null; // 右クリックしたツリー行(フォルダ)
 function pushCtx() {
-  window.dev.ctxState({ canBack: nav.i > 0 || fhBack(), source: cur.toggle ? (cur.tab === 'ソース' ? 'hide' : 'show') : null, reveal: !!cur.reveal, alias: !!(aliasTarget || cur.alias), desc: !!cur.desc && !aliasTarget, pin: pinState(), claude: !!claudePath() });
+  window.dev.ctxState({ canBack: nav.i > 0 || fhBack(), source: cur.toggle ? (cur.tab === 'ソース' ? 'hide' : 'show') : null, reveal: !!cur.reveal, alias: !!(aliasTarget || cur.alias), desc: !!cur.desc && !aliasTarget, pin: pinState(), claude: !!claudePath(), js: cur.tab === '表示' && !!cur.htmlPath });
   $('#back').disabled = !(nav.i > 0 || fhBack());
 }
 // 固定の対象: 右クリックしたツリーの最上位行、無ければ表示中のプロジェクト
@@ -119,10 +124,42 @@ async function load() {
   state.descs = await window.dev.descs();
   state.order = await window.dev.order();
   state.pins = await window.dev.pins();
+  state.ui = await window.dev.ui();
+  applySide(state.ui.side);
   const r = await window.dev.scan();
   state.root = r.root; state.projects = r.projects;
   renderTree(); render(); loadFavicons();
+  restoreLast();
 }
+
+// ---- 画面状態(最近 / 前回の続き / ツリー展開) ----
+const saveUi = () => window.dev.setUi(state.ui);
+function record(e) {
+  const it = { path: e.path, name: e.name, dir: !!e.dir };
+  state.ui.recents = [it, ...state.ui.recents.filter((r) => r.path !== it.path)].slice(0, 10);
+  state.ui.last = it; saveUi(); renderRecents();
+}
+function renderRecents() {
+  const box = $('#recentlist'); if (!box) return;
+  box.innerHTML = '';
+  state.ui.recents.slice(0, 8).forEach((r) => {
+    const d = document.createElement('div'); d.className = 'node recent';
+    const name = r.dir ? disp(r.path, r.name) : r.name;
+    d.innerHTML = `<span class="arw">·</span><span class="lbl">${esc(name)}</span>`;
+    d.title = r.path;
+    d.onclick = () => (r.dir ? openProject(r.path) : openFile(r));
+    box.appendChild(d);
+  });
+}
+function restoreLast() {
+  const l = state.ui.last; if (!l) return;
+  if (l.dir) { if (state.projects.some((p) => p.path === l.path)) openProject(l.path); }
+  else openFile(l);
+}
+const setExpanded = (key, on) => {
+  const s = new Set(state.ui.expanded); on ? s.add(key) : s.delete(key);
+  state.ui.expanded = [...s]; saveUi();
+};
 
 // 並び順: 'manual'=保存した順(未登録は末尾に既定順)、'name'=A-Z(将来の切替用)
 function sortSiblings(parent, items) {
@@ -193,6 +230,8 @@ function renderTree() {
     el.ondragover = (ev) => { if (!fromAll()) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; clearDrop(); (hint || pinList).classList.add('hot'); };
     el.ondrop = async (ev) => { if (!fromAll()) return; ev.preventDefault(); const p = drag.path; clearDrop(); await pinInsert(p, null, false); };
   });
+  box.appendChild(head('最近'));
+  const rl = document.createElement('div'); rl.id = 'recentlist'; box.appendChild(rl); renderRecents();
   // 下部: 全フォルダ(A-Z 固定)
   box.appendChild(head('すべて (A-Z)'));
   state.projects.filter(match).sort((a, b) => a.name.localeCompare(b.name))
@@ -215,6 +254,10 @@ async function loadFavicons() {
   await Promise.all(state.projects.filter((p) => p.hasIndexHtml && !(p.path in favCache)).map(async (p) => {
     favCache[p.path] = await window.dev.favicon(p.path);
   }));
+  await Promise.all(state.projects.filter((p) => p.hasIndexHtml && !(p.path in titleCache)).map(async (p) => {
+    const t = await window.dev.title(p.path);
+    titleCache[p.path] = t && t !== p.name ? t : '';
+  }));
   renderTree(); render();
 }
 
@@ -229,22 +272,26 @@ function makeNode(e, top, sect) {
   row.innerHTML = label(false); row.title = e.dir ? e.path + '(ダブルクリックで別名 / ドラッグで並べ替え)' + (state.descs[e.path] ? '\n' + state.descs[e.path] : '') : e.path;
   row.ondblclick = (ev) => { if (!e.dir) return; ev.stopPropagation(); editAlias(row, e.path, e.name, () => { row.innerHTML = label(open); if (top) { renderTree(); render(); } }); };
   let kids = null, open = false;
+  const ekey = top ? (sect || '') + '|' + e.path : e.path;
+  const setOpen = async (v) => {
+    if (v && !kids) {
+      kids = document.createElement('div'); kids.className = 'kids'; wrap.appendChild(kids);
+      sortSiblings(e.path, await window.dev.listDir(e.path)).forEach((c) => kids.appendChild(makeNode(c, false)));
+    }
+    open = v; if (kids) kids.hidden = !open;
+    row.innerHTML = label(open);
+  };
   row.onclick = async (ev) => {
     ev.stopPropagation();
     document.querySelectorAll('.node.sel').forEach((n) => n.classList.remove('sel'));
     row.classList.add('sel');
-    if (e.dir && ev.target.closest('.arw')) {
-      if (!kids) {
-        kids = document.createElement('div'); kids.className = 'kids'; wrap.appendChild(kids);
-        sortSiblings(e.path, await window.dev.listDir(e.path)).forEach((c) => kids.appendChild(makeNode(c, false)));
-      }
-      open = !open; kids.hidden = !open;
-      row.innerHTML = label(open);
-    } else if (e.dir) { if (top) openProject(e.path); }
+    if (e.dir && ev.target.closest('.arw')) { await setOpen(!open); setExpanded(ekey, open); }
+    else if (e.dir) { if (top) openProject(e.path); }
     else openFile(e);
   };
   wrap.appendChild(row);
   setupDnD(row, wrap);
+  if (e.dir && state.ui.expanded.includes(ekey)) setOpen(true);
   return wrap;
 }
 
@@ -259,56 +306,71 @@ function render() {
   if (state.sel) return;
   setCur({ reveal: state.root });
   const v = state.view;
-  $('#view').innerHTML = v === 'dash' ? dashboard() : v === 'map' ? treemap() : timeline();
+  $('#view').innerHTML = v === 'dash' ? dashboard() : timeline();
   bindRows();
 }
 
 function bindRows() {
+  document.querySelectorAll('rect[data-d]').forEach((el) => el.onclick = () => { tlDay = el.dataset.d; render(); });
   document.querySelectorAll('[data-p]').forEach((el) => el.onclick = () => openProject(el.dataset.p));
-  document.querySelectorAll('th[data-s]').forEach((el) => el.onclick = () => { state.sort = el.dataset.s; render(); });
+  document.querySelectorAll('th[data-s]').forEach((el) => el.onclick = () => {
+    const k = el.dataset.s, d = state.ui.sortDir;
+    // 同じ列をもう一度押すと昇降が反転。別の列は、名前だけ昇順・他は降順(大きい/新しい順)から。
+    if (state.ui.sort === k) state.ui.sortDir = d === 'asc' ? 'desc' : 'asc'; else { state.ui.sort = k; state.ui.sortDir = k === 'name' ? 'asc' : 'desc'; }
+    saveUi(); render();
+  });
 }
 
 function dashboard() {
   const P = state.projects;
   const withReadme = P.filter((p) => p.hasReadme).length, withClaude = P.filter((p) => p.hasClaudeMd).length;
   const total = P.reduce((a, p) => a + p.size, 0);
-  const sorted = [...P].sort((a, b) => state.sort === 'name' ? a.name.localeCompare(b.name) : state.sort === 'size' ? b.size - a.size : b.updated - a.updated);
+  const { sort: sk, sortDir: sd } = state.ui;
+  const val = { name: (p) => disp(p.path, p.name), started: (p) => p.started || 0, updated: (p) => p.updated || 0, size: (p) => p.size, files: (p) => p.fileCount }[sk] || ((p) => p.updated || 0);
+  const sorted = [...P].sort((a, b) => { const x = val(a), y = val(b); const c = typeof x === 'string' ? x.localeCompare(y, 'ja') : x - y; return sd === 'asc' ? c : -c; });
+  const th = (k, t) => `<th data-s="${k}">${t}${sk === k ? (sd === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
   return `<div class="cards">
     <div class="card"><b>${P.length}</b><span>プロジェクト</span></div>
     <div class="card"><b>${withReadme}</b><span>README あり</span></div>
     <div class="card"><b>${withClaude}</b><span>CLAUDE.md あり</span></div>
     <div class="card"><b>${fmtSize(total)}</b><span>走査対象の合計</span></div></div>
-    <h2>プロジェクト一覧</h2><table><tr><th data-s="name">名前</th><th>説明</th><th data-s="updated">更新</th><th data-s="size">サイズ</th><th>ファイル</th></tr>
-    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
+    <h2>プロジェクト一覧</h2><table><tr>${th('name', '名前')}<th>説明</th>${th('started', '開始')}${th('updated', '更新')}${th('size', 'サイズ')}${th('files', 'ファイル')}</tr>
+    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
     <p class="mut">フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。除外: node_modules / .git / venv / 大型ツール等。1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
-// squarified ではなく簡易 slice-and-dice。ファイル数で面積を決める。
-function treemap() {
-  const W = 900, H = 560;
-  const items = state.projects.map((p) => ({ p, v: Math.max(1, p.fileCount) })).sort((a, b) => b.v - a.v);
-  const out = []; let x = 0, y = 0, w = W, h = H, rest = items.reduce((a, i) => a + i.v, 0), horiz = true, row = [];
-  const flush = () => {
-    const sum = row.reduce((a, i) => a + i.v, 0);
-    if (horiz) { const rh = h * sum / rest; let cx = x; row.forEach((i) => { const cw = w * i.v / sum; out.push([i, cx, y, cw, rh]); cx += cw; }); y += rh; h -= rh; }
-    else { const rw = w * sum / rest; let cy = y; row.forEach((i) => { const ch = h * i.v / sum; out.push([i, x, cy, rw, ch]); cy += ch; }); x += rw; w -= rw; }
-    rest -= sum; row = []; horiz = w >= h;
-  };
-  const worst = (r) => { const s = r.reduce((a, i) => a + i.v, 0), side = Math.min(w, h), len = side * side * s / rest;
-    return Math.max(...r.map((i) => Math.max(len * i.v / (s * s) * 1 , s * s / (len * i.v)))); };
-  horiz = w >= h;
-  items.forEach((i) => { if (row.length && worst([...row, i]) > worst(row)) flush(); row.push(i); });
-  if (row.length) flush();
-  return `<h2>ファイル数でのツリーマップ(クリックで詳細)</h2><svg width="100%" viewBox="0 0 ${W} ${H}">${out.map(([i, rx, ry, rw, rh]) =>
-    `<g class="tm" data-p="${esc(i.p.path)}"><rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="#0a64d8" stroke="#fff"/>${rw > 60 && rh > 16 ? `<text x="${rx+4}" y="${ry+13}" style="fill:#fff">${esc(disp(i.p.path, i.p.name).slice(0, Math.floor(rw/6.5)))}</text>` : ''}<title>${esc(disp(i.p.path, i.p.name))} (${esc(i.p.name)}) ${i.p.fileCount}ファイル</title></g>`).join('')}</svg>`;
-}
-
+// GitHub 風の活動カレンダー: 全プロジェクトを合算した、日ごとの「更新されたファイル数」(直近約1年)。
+const dkey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+let tlDay = null;
 function timeline() {
-  const P = [...state.projects].filter((p) => p.updated).sort((a, b) => b.updated - a.updated);
-  const byMonth = {};
-  P.forEach((p) => { const d = new Date(p.updated), k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; (byMonth[k] ||= []).push(p); });
-  return `<h2>最終更新の月別</h2>` + Object.entries(byMonth).sort((a,b)=>b[0].localeCompare(a[0])).map(([m, ps]) =>
-    `<h2>${m} <span class="mut">(${ps.length})</span></h2>${ps.map((p)=>`<span class="tag" data-p="${esc(p.path)}" title="${esc(p.name)}" style="cursor:pointer">${esc(disp(p.path, p.name))}</span>`).join('')}`).join('');
+  const per = {}; // 日 → { total, by: [[project, n]] }
+  state.projects.forEach((p) => Object.entries(p.days || {}).forEach(([k, n]) => { const o = (per[k] ||= { total: 0, by: [] }); o.total += n; o.by.push([p, n]); }));
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const start = new Date(today); start.setDate(start.getDate() - 52 * 7 - ((today.getDay() + 6) % 7)); // 53週ぶん・月曜始まり
+  const vals = Object.values(per).map((o) => o.total).sort((a, b) => a - b);
+  const q = (f) => vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * f))] : 1;
+  const th = [q(0.25), q(0.5), q(0.75)];
+  const lv = (n) => (!n ? 0 : n <= th[0] ? 1 : n <= th[1] ? 2 : n <= th[2] ? 3 : 4);
+  const C = 13, CH = 20, G = 3, L = 28, T = 20; // セルは縦長(幅13 × 高さ20)
+  let cells = '', months = '', lastM = -1, active = 0, total = 0;
+  for (let w = 0; w < 53; w++) for (let d = 0; d < 7; d++) {
+    const dt = new Date(start); dt.setDate(start.getDate() + w * 7 + d);
+    if (dt > today) continue;
+    const k = dkey(dt), o = per[k], n = o ? o.total : 0;
+    if (n) { active++; total += n; }
+    if (d === 0 && dt.getMonth() !== lastM && dt.getDate() <= 7) { lastM = dt.getMonth(); months += `<text x="${L + w * (C + G)}" y="12" class="tlm">${dt.getMonth() + 1}月</text>`; }
+    cells += `<rect class="tlc l${lv(n)}${k === tlDay ? ' sel' : ''}" data-d="${k}" x="${L + w * (C + G)}" y="${T + d * (CH + G)}" width="${C}" height="${CH}" rx="2"><title>${k}(${'日月火水木金土'[dt.getDay()]}): ${n}ファイル更新</title></rect>`;
+  }
+  const wd = [0, 2, 4].map((d) => `<text x="0" y="${T + d * (CH + G) + 14}" class="tlm">${'月火水木金土日'[d]}</text>`).join('');
+  const W = L + 53 * (C + G);
+  const legend = [0, 1, 2, 3, 4].map((n) => `<span class="tlc l${n}" style="display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px"></span>`).join(' ');
+  const o = tlDay && per[tlDay];
+  const detail = tlDay ? `<h2>${tlDay} <span class="mut">(${o ? o.total : 0}ファイル)</span></h2>` + (o ? o.by.sort((a, b) => b[1] - a[1]).map(([p, n]) =>
+    `<span class="tag" data-p="${esc(p.path)}" title="${esc(p.name)}" style="cursor:pointer">${esc(disp(p.path, p.name))} <span class="mut">${n}</span></span>`).join('') : '<p class="mut">この日に更新されたファイルはありません</p>') : '<p class="mut">日付をクリックすると、その日に触ったプロジェクトが出ます</p>';
+  return `<h2>この1年の作業量 <span class="mut">(${active}日 / ${total}ファイル更新)</span></h2>
+    <svg width="100%" viewBox="0 0 ${W} ${T + 7 * (CH + G)}" style="max-width:${W * 1.6}px">${months}${wd}${cells}</svg>
+    <p class="mut">少 ${legend} 多 　※各ファイルの「最終更新日」を数えたものです(コミット数ではありません)。同じファイルを何度編集しても1回、最後の日にだけ数えます。1プロジェクト2000ファイルで打ち切り。</p>
+    <div id="tlday">${detail}</div>`;
 }
 
 // ~/Dev/<プロジェクト>/… を konoha://<プロジェクトのホスト>/… に変換(そのプロジェクトの外は読めない)
@@ -365,25 +427,23 @@ async function showHtml({ title, htmlPath, dir, proj, readme, claude, aliasPath 
   state.sel = htmlPath;
   const src = (await window.dev.readText(htmlPath)) ?? '';
   const tabs = ['表示'].concat(readme ? ['README'] : []).concat(claude ? ['CLAUDE.md'] : []);
-  $('#view').innerHTML = `<div class="bar2"><b id="ttl">${aliasPath ? dispHtml(aliasPath, title) : esc(title)}</b>
-    <span class="sp"></span><button id="js">JS: ${jsOn ? 'ON' : 'OFF'}</button></div>
+  $('#view').innerHTML = `<div class="bar2"><b id="ttl">${aliasPath ? dispHtml(aliasPath, title) : esc(title)}</b></div>
     ${tabs.length > 1 ? `<div class="bar2">${tabs.map((t, n) => `<button class="tb${n ? '' : ' on'}" data-t="${t}">${t}</button>`).join('')}</div>` : ''}
     ${aliasPath ? descHtml(aliasPath) : ''}<div id="pane"></div>`;
   if (aliasPath) bindDesc(aliasPath);
   const show = (t) => {
     document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
-    setCur({ reveal: htmlPath, watch: dir || dirOf(htmlPath), alias: aliasPath, desc: aliasPath, aliasName: title, tab: t, toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
+    setCur({ reveal: htmlPath, htmlPath, htmlName: aliasPath ? disp(aliasPath, title) : title, watch: dir || dirOf(htmlPath), alias: aliasPath, desc: aliasPath, aliasName: title, tab: t, refresh: () => show('表示'), toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
     const pane = $('#pane');
     if (t === '表示') { const u = viewerUrl(htmlPath); fh.depth = 0; window.dev.frameReset(); pane.innerHTML = `<iframe id="fr" sandbox="${jsOn ? 'allow-scripts' : ''}" src="${u}"></iframe>`; }
     else if (t === 'ソース') pane.innerHTML = `<pre>${esc(src)}</pre>`;
     else pane.innerHTML = `<div class="mdwrap">${renderMd(t === 'README' ? readme : claude, dir || dirOf(htmlPath))}</div>`;
   };
   document.querySelectorAll('.tb').forEach((b) => b.onclick = () => show(b.dataset.t));
-  $('#js').onclick = () => { jsOn = !jsOn; $('#js').textContent = 'JS: ' + (jsOn ? 'ON' : 'OFF'); show('表示'); };
   show('表示');
 }
 
-const openProject = (p) => { const f = () => _openProject(p); f.key = 'p:' + p; go(f); };
+const openProject = (p) => { const pr = state.projects.find((x) => x.path === p); if (pr) record({ path: p, name: pr.name, dir: true }); const f = () => _openProject(p); f.key = 'p:' + p; go(f); };
 async function _openProject(p) {
   const proj = state.projects.find((x) => x.path === p); if (!proj) return;
   const read = async (n) => await window.dev.readText(p + '/' + n);
@@ -411,7 +471,7 @@ async function showMd(e) {
   show('表示');
 }
 
-const openFile = (e) => { const f = () => _openFile(e); f.key = 'f:' + e.path; go(f); };
+const openFile = (e) => { record({ path: e.path, name: e.name, dir: false }); const f = () => _openFile(e); f.key = 'f:' + e.path; go(f); };
 async function _openFile(e) {
   if (/\.(md|markdown)$/i.test(e.name)) return showMd(e);
   if (/\.html?$/i.test(e.name)) return showHtml({ title: e.name, htmlPath: e.path });
@@ -439,6 +499,43 @@ window.dev.onCtx((id) => {
   else if (id === 'claude') { const p = claudePath(); if (p) window.dev.openClaude(p); }
   else if (id === 'desc' && cur.desc) editDesc(cur.desc);
   else if (id === 'reveal' && cur.reveal) window.dev.reveal(cur.reveal);
+});
+// ---- サイドバー幅の調整(200px〜画面の半分 / ダブルクリックで初期値) ----
+const clampSide = (w) => Math.round(Math.min(Math.max(200, window.innerWidth / 2), Math.max(200, w)));
+const applySide = (w) => document.documentElement.style.setProperty('--side', clampSide(w) + 'px');
+applySide(300);
+(() => {
+  const sp = $('#split');
+  sp.onmousedown = (ev) => {
+    ev.preventDefault(); document.body.classList.add('resizing');
+    const mv = (e) => applySide(e.clientX);
+    const up = (e) => {
+      document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+      document.body.classList.remove('resizing'); state.ui.side = clampSide(e.clientX); saveUi();
+    };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+  };
+  sp.ondblclick = () => { applySide(300); state.ui.side = 300; saveUi(); };
+  window.addEventListener('resize', () => applySide(state.ui.side));
+})();
+
+// ---- ドキュメント内検索(⌘F) / PDF 出力(⌘P) ----
+const fb = document.createElement('div'); fb.id = 'findbar'; fb.hidden = true;
+fb.innerHTML = '<input id="fq" placeholder="ページ内検索"><span id="fc" class="mut"></span><button id="fp" title="前へ">↑</button><button id="fn" title="次へ">↓</button><button id="fx" title="閉じる">×</button>';
+document.body.appendChild(fb);
+const fq = fb.querySelector('#fq');
+const findGo = (fwd, next) => window.dev.find(fq.value, fwd, next);
+const findClose = () => { fb.hidden = true; window.dev.findStop(); $('#fc').textContent = ''; };
+window.dev.onFindOpen(() => { fb.hidden = false; fq.focus(); fq.select(); if (fq.value) findGo(true, false); });
+window.dev.onFindResult((r) => { $('#fc').textContent = fq.value ? `${r.i}/${r.n}` : ''; });
+fq.oninput = () => findGo(true, false);
+fq.onkeydown = (ev) => {
+  if (ev.isComposing) return;
+  if (ev.key === 'Enter') findGo(!ev.shiftKey, true); else if (ev.key === 'Escape') findClose();
+};
+$('#fp').onclick = () => findGo(false, true); $('#fn').onclick = () => findGo(true, true); $('#fx').onclick = findClose;
+window.dev.onPrint(() => {
+  if (cur.tab === '表示' && cur.htmlPath) window.dev.printPdf(viewerUrl(cur.htmlPath), cur.htmlName || 'document');
 });
 nav.h = [homeEntry('dash')]; nav.i = 0;
 load();

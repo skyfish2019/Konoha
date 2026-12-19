@@ -8,6 +8,7 @@ const os = require('os');
 const { scanRoot, listDir } = require('./scanner');
 const { faviconFor } = require('./favicon');
 const { hostFor } = require('./viewhost');
+const { titleFor } = require('./title');
 
 const ROOT = path.join(os.homedir(), 'Dev');
 const MAX_READ = 512 * 1024;
@@ -102,6 +103,8 @@ ipcMain.handle('setDesc', (_e, p, text) => {
   return descs;
 });
 // 右クリックメニュー: レンダラから現在の状態を受け取り、ネイティブメニューを出す
+let jsOn = true; // 表示枠の JavaScript 実行可否(既定 ON。再起動で ON に戻る)
+const setJs = (v) => { jsOn = v; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('js-set', v); buildMenu(); };
 let ctxSpec = { canBack: false, source: null, reveal: false, alias: false, desc: false, pin: null, claude: false };
 ipcMain.on('ctx-state', (_e, s) => { ctxSpec = s || ctxSpec; });
 
@@ -136,6 +139,49 @@ ipcMain.handle('setPins', (_e, list) => {
   fs.writeFileSync(tmp, JSON.stringify(pins, null, 2)); fs.renameSync(tmp, f);
   return pins;
 });
+// 画面状態(最近開いた項目・最後に開いた項目・ツリーの展開状態)。アプリ自身の設定にだけ保存する。
+const UI_FILE = () => path.join(app.getPath('userData'), 'ui.json');
+const strs = (a, n) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.length < 1000).slice(0, n) : []);
+const item = (o) => (o && typeof o.path === 'string' && typeof o.name === 'string' && o.path.length < 1000 ? { path: o.path, name: o.name.slice(0, 300), dir: !!o.dir } : null);
+let ui = { recents: [], last: null, expanded: [], side: 300, sort: 'updated', sortDir: 'desc' };
+function cleanUi(o) {
+  o = o || {};
+  return { recents: (Array.isArray(o.recents) ? o.recents : []).map(item).filter(Boolean).slice(0, 20), last: item(o.last), expanded: strs(o.expanded, 2000), side: Number.isFinite(o.side) ? Math.min(2000, Math.max(0, o.side)) : 300,
+    sort: ['name', 'started', 'updated', 'size', 'files'].includes(o.sort) ? o.sort : 'updated', sortDir: o.sortDir === 'asc' ? 'asc' : 'desc' };
+}
+function loadUi() { try { ui = cleanUi(JSON.parse(fs.readFileSync(UI_FILE(), 'utf8'))); } catch { ui = cleanUi(); } }
+ipcMain.handle('ui', () => ui);
+ipcMain.handle('setUi', (_e, u) => {
+  ui = cleanUi(u);
+  const f = UI_FILE(), tmp = f + '.tmp';
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify(ui)); fs.renameSync(tmp, f);
+  return ui;
+});
+ipcMain.handle('title', (_e, p) => (realInRoot(p) ? titleFor(fs.realpathSync(p)) : null));
+
+// 表示中のドキュメント内検索(⌘F)
+ipcMain.on('find', (e, text, forward, next) => {
+  const wc = e.sender; text = String(text || '');
+  if (!text) { wc.stopFindInPage('clearSelection'); return; }
+  wc.findInPage(text, { forward: forward !== false, findNext: !!next });
+});
+ipcMain.on('find-stop', (e) => e.sender.stopFindInPage('clearSelection'));
+
+// PDF 出力(⌘P): 表示中の HTML を JS 無効の隠しウィンドウで読み直し、保存先を選んで PDF にする。
+ipcMain.handle('printPdf', async (_e, url, name) => {
+  if (!pathFromViewUrl(String(url))) return false;
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  try {
+    await w.loadURL(String(url));
+    const pdf = await w.webContents.printToPDF({ printBackground: true });
+    const base = String(name || 'document').replace(/[\\/:*?"<>|]/g, '_').replace(/\.html?$/i, '').slice(0, 80) || 'document';
+    const r = await dialog.showSaveDialog(mainWin, { defaultPath: path.join(app.getPath('downloads'), base + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return false;
+    fs.writeFileSync(r.filePath, pdf); return true;
+  } catch { return false; } finally { w.destroy(); }
+});
+
 // 外部の Terminal で Claude Code を起動(ユーザーが右クリックで明示したときだけ)。
 // Konoha 自身は編集しない。対象は ~/Dev 配下のフォルダ(実体のパスで判定)に限る。
 ipcMain.handle('openClaude', (_e, dir) => {
@@ -223,6 +269,44 @@ ipcMain.on('frame-back', () => {
 });
 ipcMain.on('frame-reload', () => { const f = childFrame(); if (f) f.reload(); }); // 開いているページをそのまま読み直す
 
+// アプリケーションメニュー(日本語)。⌘F / ⌘P は表示枠にフォーカスがあっても効くよう before-input-event 側で処理するため、
+// ここでは registerAccelerator: false でショートカットの表示だけ行う。
+function buildMenu() {
+  const send = (id) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(id); };
+  const act = (id) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('ctx-action', id); };
+  const t = [
+    { label: 'Konoha', submenu: [
+      { role: 'about', label: 'Konoha について' }, { type: 'separator' },
+      { role: 'services', label: 'サービス' }, { type: 'separator' },
+      { role: 'hide', label: 'Konoha を隠す' }, { role: 'hideOthers', label: 'ほかを隠す' }, { role: 'unhide', label: 'すべてを表示' }, { type: 'separator' },
+      { role: 'quit', label: 'Konoha を終了' } ] },
+    { label: 'ファイル', submenu: [
+      { label: 'PDF として書き出す…', accelerator: 'CmdOrCtrl+P', registerAccelerator: false, click: () => send('print') },
+      { type: 'separator' },
+      { label: 'Finder で表示', click: () => act('reveal') },
+      { type: 'separator' },
+      { role: 'close', label: 'ウインドウを閉じる' } ] },
+    { label: '編集', submenu: [
+      { role: 'undo', label: '取り消す' }, { role: 'redo', label: 'やり直す' }, { type: 'separator' },
+      { role: 'cut', label: 'カット' }, { role: 'copy', label: 'コピー' }, { role: 'paste', label: 'ペースト' }, { role: 'selectAll', label: 'すべてを選択' }, { type: 'separator' },
+      { label: 'ページ内を検索…', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => send('find-open') } ] },
+    { label: '表示', submenu: [
+      { label: '戻る', click: () => act('back') },
+      { label: '再読み込み(フォルダを再スキャン)', click: () => act('reload') },
+      { label: 'ソースの表示 / 切り替え', click: () => act('source') },
+      { label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: (mi) => setJs(mi.checked) },
+      { type: 'separator' },
+      { role: 'resetZoom', label: '実際のサイズ' }, { role: 'zoomIn', label: '拡大' }, { role: 'zoomOut', label: '縮小' },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: 'フルスクリーンにする' },
+      { type: 'separator' },
+      { role: 'toggleDevTools', label: '開発者ツール' } ] },
+    { label: 'ウインドウ', submenu: [
+      { role: 'minimize', label: 'しまう' }, { role: 'zoom', label: '拡大 / 縮小(ウインドウ)' }, { type: 'separator' }, { role: 'front', label: 'すべてを手前に移動' } ] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(t));
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 820, title: 'Konoha',
@@ -232,6 +316,12 @@ function createWindow() {
     },
   });
   const send = (id) => win.webContents.send('ctx-action', id);
+  win.webContents.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown' || !i.meta || i.alt || i.shift) return;
+    if (i.key.toLowerCase() === 'f') { e.preventDefault(); win.webContents.send('find-open'); }
+    else if (i.key.toLowerCase() === 'p') { e.preventDefault(); win.webContents.send('print'); }
+  });
+  win.webContents.on('found-in-page', (_e, r) => win.webContents.send('find-result', { n: r.matches, i: r.activeMatchOrdinal }));
   win.webContents.on('context-menu', (_e, params) => {
     if (params.isEditable) {
       Menu.buildFromTemplate([{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }]).popup({ window: win });
@@ -243,6 +333,7 @@ function createWindow() {
     t.push({ label: '再読み込み', click: () => send('reload') });
     t.push({ type: 'separator' });
     if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
+    if (s.js) t.push({ label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: () => setJs(!jsOn) });
     if (s.alias) t.push({ label: '別名を付ける・変更…', click: () => send('alias') });
     if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
     if (s.pin) t.push({ label: s.pin === 'pin' ? '上部に固定' : '固定を解除', click: () => send('pin') });
@@ -283,5 +374,5 @@ function createWindow() {
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // カメラ/位置情報などの権限要求は全て拒否
   session.defaultSession.setPermissionCheckHandler(() => false);
-  loadAliases(); loadDescs(); loadOrder(); loadPins(); protocol.handle('konoha', serveLocal); createWindow(); });
+  loadAliases(); loadDescs(); loadOrder(); loadPins(); loadUi(); protocol.handle('konoha', serveLocal); createWindow(); buildMenu(); });
 app.on('window-all-closed', () => app.quit());
