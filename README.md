@@ -1,13 +1,16 @@
 # Konoha
 
-フォルダ(プロジェクト)のツリーと、各フォルダに置いた `index.html` / `README.md` を並べて見られる、macOS 向けの Electron 製ビュワーです。
-「フォルダを選ぶ = そのフォルダの“トップページ”を見る」という使い方を想定しています。
+Konoha は、プロジェクトをフォルダで管理する人のための HTML ビュワーです(macOS / Electron 製)。
+
+フォルダを選ぶと、そのフォルダの「トップページ」が開きます。トップページには、フォルダ直下の `index.html` を使います。`index.html` がなければ `README.md` を表示するので、既存のプロジェクトもそのまま見られます。
+
+おすすめは、LLM(Claude など)に `index.html` を書かせて、`README.md` の代わりに置くことです。目的、現在の状態、経緯がレイアウト付きで1ページにまとまり、フォルダの中身をひと目で把握できます。
 
 名前の由来は「木の葉」です。
 
-| ダッシュボード | プロジェクトを開いた画面 |
-| --- | --- |
-| ![dashboard](docs/screenshot-dashboard.png) | ![project](docs/screenshot-project.png) |
+| ダッシュボード | プロジェクトを開いた画面 | アクティビティ |
+| --- | --- | --- |
+| ![dashboard](docs/screenshot-dashboard.png) | ![project](docs/screenshot-project.png) | ![activity](docs/screenshot-activity.png) |
 
 ※スクリーンショットは、架空のサンプルプロジェクトを読み込んだものです。
 
@@ -53,4 +56,4 @@ npm run pack   # dist/mac-arm64/Konoha.app を生成(署名・公証なし)
 
 ## ライセンス
 
-未設定です。公開前に決めてください。
+[MIT License](LICENSE)
