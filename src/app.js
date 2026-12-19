@@ -4,6 +4,16 @@ const fmtSize = (n) => n > 1e9 ? (n/1e9).toFixed(1)+' GB' : n > 1e6 ? (n/1e6).to
 const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ja-JP') : '-';
 let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[], ui:{ recents:[], last:null, expanded:[], recentClosed:false, side:300, sort:'updated', sortDir:'desc' } };
 const titleCache = {};
+// ディスク使用量は du で数えるので数秒かかる。先に画面を出し、数え終わったらサイズ(合計・一覧・並べ替え)を差し替える。
+async function loadDisk() {
+  state.diskDone = false;
+  const m = await window.dev.diskSizes();
+  const known = new Set(state.projects.map((p) => p.path));
+  state.projects.forEach((p) => { if (p.path in m.sizes) p.size = m.sizes[p.path]; });
+  // その他 = 直下のファイル・隠しフォルダ + 除外名のフォルダ(build など、一覧に出ないもの)
+  state.other = m.other + Object.entries(m.sizes).filter(([k]) => !known.has(k)).reduce((a, [, v]) => a + v, 0);
+  state.diskDone = true; render();
+}
 // 表示名: 別名があればそれ、なければフォルダ名(実体)
 // 別名 > index.html の <title> > フォルダ名 の順
 const shown = (p) => state.aliases[p] || titleCache[p] || '';
@@ -74,7 +84,7 @@ async function goReload() {
   btn.disabled = true; btn.classList.add('spin');
   try {
     const r = await window.dev.scan();
-    state.root = r.root; state.projects = r.projects;
+    state.root = r.root; state.projects = r.projects; loadDisk();
     for (const k of Object.keys(favCache)) delete favCache[k];
     renderTree();
     if (cur.watch && cur.tab === '表示' && $('#fr')) window.dev.frameReload();  // 枠の中のページを開いたまま読み直す
@@ -129,6 +139,7 @@ async function load() {
   const r = await window.dev.scan();
   state.root = r.root; state.projects = r.projects;
   renderTree(); render(); loadFavicons();
+  loadDisk();
   restoreLast();
 }
 
@@ -330,7 +341,7 @@ function dashboard() {
   if (!P.length) return `<h2>フォルダがまだありません</h2><p>読み込み元: <code>${esc(state.root)}</code></p>
     <p class="mut">このフォルダの中にプロジェクト(フォルダ)を置くと、ここに並びます。別のフォルダを見たいときは、メニューの「ファイル → Konoha で見るフォルダを選ぶ…」から選べます。</p>`;
   const withReadme = P.filter((p) => p.hasReadme).length, withClaude = P.filter((p) => p.hasClaudeMd).length;
-  const total = P.reduce((a, p) => a + p.size, 0);
+  const total = P.reduce((a, p) => a + p.size, 0) + (state.diskDone ? state.other || 0 : 0);
   const { sort: sk, sortDir: sd } = state.ui;
   const val = { name: (p) => disp(p.path, p.name), started: (p) => p.started || 0, updated: (p) => p.updated || 0, size: (p) => p.size, files: (p) => p.fileCount }[sk] || ((p) => p.updated || 0);
   const sorted = [...P].sort((a, b) => { const x = val(a), y = val(b); const c = typeof x === 'string' ? x.localeCompare(y, 'ja') : x - y; return sd === 'asc' ? c : -c; });
@@ -339,10 +350,10 @@ function dashboard() {
     <div class="card"><b>${P.length}</b><span>プロジェクト</span></div>
     <div class="card"><b>${withReadme}</b><span>README あり</span></div>
     <div class="card"><b>${withClaude}</b><span>CLAUDE.md あり</span></div>
-    <div class="card"><b>${fmtSize(total)}</b><span>走査対象の合計</span></div></div>
+    <div class="card" title="ディスク使用量(Finder に近い値)。その他 = 直下のファイル・隠しフォルダ・一覧に出ない大型ツールのフォルダ"><b>${state.diskDone ? fmtSize(total) : '集計中…'}</b><span>合計サイズ${state.diskDone && state.other ? `(その他 ${fmtSize(state.other)} 含む)` : ''}</span></div></div>
     <h2>プロジェクト一覧</h2><table><tr>${th('name', '名前')}<th>説明</th>${th('started', '開始')}${th('updated', '更新')}${th('size', 'サイズ')}${th('files', 'ファイル')}</tr>
     ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
-    <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。除外: node_modules / .git / venv / 大型ツール等。1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
+    <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。サイズは node_modules なども含むディスク使用量(Finder に近い値)。「その他」は、直下のファイル・隠しフォルダ(.venv など)・一覧に出ないフォルダの合計。ファイル数は、除外: node_modules / .git / venv / 大型ツール等で、1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
 // GitHub 風の活動カレンダー: 全プロジェクトを合算した、日ごとの「更新されたファイル数」(直近約1年)。

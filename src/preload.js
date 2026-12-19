@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('dev', {
+  diskSizes: () => ipcRenderer.invoke('diskSizes'),
   scan: () => ipcRenderer.invoke('scan'),
   listDir: (p) => ipcRenderer.invoke('listDir', p),
   readText: (p) => ipcRenderer.invoke('readText', p),

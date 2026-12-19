@@ -243,6 +243,29 @@ ipcMain.handle('setAlias', (_e, p, name) => {
 });
 
 ipcMain.handle('scan', () => ({ root: ROOT, projects: scanRoot(ROOT) }));
+// ディスク使用量(Finder の「ディスク上の容量」に近い値)。node_modules など除外フォルダも含めて du で数える(読み取りのみ)。
+// 重いので、画面表示とは別に呼ばれる。停止条件: 1フォルダ120秒で打ち切り(そのフォルダは結果に含めない)。
+ipcMain.handle('diskSizes', async () => {
+  const dirs = [], hidden = []; let fileBytes = 0;
+  try {
+    for (const e of fs.readdirSync(ROOT, { withFileTypes: true })) {
+      const p = path.join(ROOT, e.name);
+      if (e.isDirectory()) (e.name.startsWith('.') ? hidden : dirs).push(p);
+      else { try { fileBytes += fs.lstatSync(p).size; } catch {} }   // 直下のファイル・リンク
+    }
+  } catch {}
+  const sizes = {}, hid = {};
+  const one = (d, into) => new Promise((res) => execFile('du', ['-sk', '-P', d], { timeout: 120000, maxBuffer: 1 << 20 }, (_err, so) => {
+    const kb = parseInt(String(so || '').split('\t')[0], 10);
+    if (Number.isFinite(kb)) into[d] = kb * 1024;   // 権限エラーが一部あっても、数えられた分は使う
+    res();
+  }));
+  const jobs = [...dirs.map((d) => [d, sizes]), ...hidden.map((d) => [d, hid])]; let i = 0;
+  const worker = async () => { while (i < jobs.length) { const [d, into] = jobs[i++]; await one(d, into); } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  // 「その他」= 直下のファイル + . で始まるフォルダ(.venv など)。プロジェクト一覧には出ない分。
+  return { sizes, other: fileBytes + Object.values(hid).reduce((x, y) => x + y, 0) };
+});
 // 読み込むフォルダの変更(ユーザーがメニューで明示したときだけ)。反映のためアプリを再起動する。
 async function chooseRoot(reset) {
   let r = DEFAULT_ROOT;
