@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('dev', {
   frameReload: () => ipcRenderer.send('frame-reload'),
   onOpenMd: (cb) => ipcRenderer.on('open-md', (_e, p) => cb(p)),
   fileSize: (p) => ipcRenderer.invoke('fileSize', p),
+  search: (q) => ipcRenderer.invoke('search', q),
   htmlDesc: (p) => ipcRenderer.invoke('htmlDesc', p),
   title: (p) => ipcRenderer.invoke('title', p),
   ui: () => ipcRenderer.invoke('ui'),

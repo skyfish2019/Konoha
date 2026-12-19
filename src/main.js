@@ -9,6 +9,7 @@ const { scanRoot, listDir } = require('./scanner');
 const { faviconFor } = require('./favicon');
 const { hostFor } = require('./viewhost');
 const { titleFor, descFor } = require('./title');
+const { searchRoot } = require('./search');
 
 // 読み込むフォルダ。標準は ~/Konoha。変更は「ファイル → フォルダを選ぶ…」(設定は userData/settings.json に保存)。
 const DEFAULT_ROOT = path.join(os.homedir(), 'Konoha');
@@ -129,14 +130,20 @@ function viewMenu(selectionText) {
     t.push({ label: '戻る', enabled: !!s.canBack, click: () => send('back') });
     t.push({ label: '再読み込み', click: () => send('reload') });
     t.push({ type: 'separator' });
-    if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
-    if (s.js) t.push({ label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: () => setJs(!jsOn) });
-    if (s.alias) t.push({ label: '別名を付ける・変更…', click: () => send('alias') });
-    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
-    if (s.pin) t.push({ label: s.pin === 'pin' ? '上部に固定' : '固定を解除', click: () => send('pin') });
-    if (s.desc) t.push({ label: '説明を編集…', click: () => send('desc') });
+    // 管理(名前・説明・固定)
+    const mg = [];
+    if (s.alias) mg.push({ label: '別名を付ける・変更…', click: () => send('alias') });
+    if (s.desc) mg.push({ label: '説明を編集…', click: () => send('desc') });
+    if (s.pin) mg.push({ label: s.pin === 'pin' ? '上部に固定' : '固定を解除', click: () => send('pin') });
+    if (mg.length) t.push(...mg, { type: 'separator' });
+    // 外へ渡す
     if (s.edit) t.push({ label: 'エディタで開く', click: () => send('edit') });
     t.push({ label: 'Finderで表示', enabled: !!s.reveal, click: () => send('reveal') });
+    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
+    // 表示の詳細設定(末尾)
+    if (s.source || s.js) t.push({ type: 'separator' });
+    if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
+    if (s.js) t.push({ label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: () => setJs(!jsOn) });
   return t;
 }
 ipcMain.on('popup-menu', (e, x, y) => {
@@ -208,6 +215,8 @@ ipcMain.handle('fileSize', (_e, p) => {
     return fs.statSync(real).size;
   } catch { return null; }
 });
+// 全文検索: 読み込みフォルダ配下の md / txt / html。読み取りだけ。同時に走るのは1件(新しい検索が来たら古い結果は破棄される)
+ipcMain.handle('search', (_e, q) => searchRoot(ROOT, String(q ?? '').slice(0, 200)));
 ipcMain.handle('htmlDesc', (_e, p) => (realInRoot(p) ? descFor(fs.realpathSync(p)) : null));
 ipcMain.handle('title', (_e, p) => (realInRoot(p) ? titleFor(fs.realpathSync(p)) : null));
 

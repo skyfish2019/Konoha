@@ -333,8 +333,40 @@ function render() {
   if (state.sel) return;
   setCur({ reveal: state.root });
   const v = state.view;
+  if (v === 'find') { searchView(); return; }
   $('#view').innerHTML = v === 'dash' ? dashboard() : timeline();
   bindRows();
+}
+
+// ---- 全文検索(md / txt / html) ----
+const fts = { q: '', res: null, seq: 0, busy: false, sort: 'date' };
+const FSORT = { date: ['投稿日順', (a, b) => (b.date ?? b.mtime) - (a.date ?? a.mtime)], mtime: ['更新日順', (a, b) => b.mtime - a.mtime], hits: ['ヒット数順', (a, b) => b.hits - a.hits || (b.date ?? b.mtime) - (a.date ?? a.mtime)] };
+function hitHtml(h, ts) {
+  const re = ts.length ? new RegExp('(' + ts.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi') : null;
+  const mark = (s) => re ? s.split(re).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(s);
+  return `<div class="hit" data-hp="${esc(h.path)}" data-hn="${esc(h.name)}"><div class="hh"><span class="hd${h.date ? '' : ' mut'}" title="${h.date ? 'フロントマターの投稿日' : '投稿日なし(ファイルの更新日)'}">${fmtDate(h.date ?? h.mtime)}</span><b>${esc(h.head || h.name)}</b><span class="mut hr">${esc(h.rel)}${h.hits > 1 ? ` ・ ${h.hits}件` : ''}</span></div><div class="hs">${mark(h.snippet)}</div></div>`;
+}
+function searchView() {
+  const r = fts.res, ts = fts.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const status = fts.busy ? '検索中…' : !r ? '' : `${r.total > r.results.length ? `${r.total}件中 新しい${r.results.length}件` : `${r.results.length}件`}${r.truncated ? '(走査を打ち切り・語を足して絞り込めます)' : ''} ・ ${r.scanned}ファイルを走査 ・ ${r.ms}ms`;
+  $('#view').innerHTML = `<div class="sbar"><input id="fqi" placeholder="全文検索(md / txt / html。空白区切りで AND)" value="${esc(fts.q)}"><button id="fqb">検索</button><select id="fqo" title="並び順">${Object.entries(FSORT).map(([k, [n]]) => `<option value="${k}"${fts.sort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="mut" id="fqs" style="margin:6px 0 10px">${status || '読み込みフォルダ配下を検索します(新しい順)。'}</div>
+    <div id="fqr">${r ? (r.results.length ? [...r.results].sort(FSORT[fts.sort][1]).map((h) => hitHtml(h, ts)).join('') : '<p class="mut">見つかりませんでした</p>') : ''}</div>`;
+  const inp = $('#fqi');
+  const go = async () => {
+    fts.q = inp.value.trim(); const my = ++fts.seq;
+    if (!fts.q) { fts.res = null; searchView(); return; }
+    fts.busy = true; $('#fqs').textContent = '検索中…';
+    let res = null; try { res = await window.dev.search(fts.q); } catch (err) { console.error('search failed', err); }
+    if (my !== fts.seq) return; // 新しい検索が始まっていたら捨てる
+    fts.busy = false; fts.res = res || { results: [], scanned: 0, truncated: false, ms: 0 };
+    if (state.view === 'find' && !state.sel) searchView();
+  };
+  inp.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.isComposing) go(); };
+  $('#fqb').onclick = go;
+  $('#fqo').onchange = (ev) => { fts.sort = ev.target.value; searchView(); };
+  document.querySelectorAll('.hit').forEach((el) => el.onclick = () => openFile({ name: el.dataset.hn, path: el.dataset.hp }));
+  if (!r) inp.focus();
 }
 
 function bindRows() {
@@ -465,7 +497,7 @@ async function showHtml({ title, htmlPath, dir, proj, readme, claude, aliasPath 
     document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
     setCur({ reveal: htmlPath, edit: htmlPath, htmlPath, htmlName: aliasPath ? disp(aliasPath, title) : title, watch: dir || dirOf(htmlPath), alias: aliasPath, desc: aliasPath, aliasName: title, tab: t, refresh: () => show('表示'), toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
     const pane = $('#pane');
-    if (t === '表示') { const u = viewerUrl(htmlPath); fh.depth = 0; window.dev.frameReset(); pane.innerHTML = `<iframe id="fr" sandbox="${jsOn ? 'allow-scripts' : ''}" src="${u}"></iframe>`; }
+    if (t === '表示') { const u = viewerUrl(htmlPath); fh.depth = 0; window.dev.frameReset(); pane.innerHTML = `<iframe id="fr" sandbox="${jsOn ? 'allow-scripts allow-popups' : ''}" src="${u}"></iframe>`; }
     else if (t === 'ソース') pane.innerHTML = `<pre>${esc(src)}</pre>`;
     else pane.innerHTML = `<div class="mdwrap">${renderMd(t === 'README' ? readme : claude, dir || dirOf(htmlPath))}</div>`;
   };

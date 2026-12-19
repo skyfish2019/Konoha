@@ -89,3 +89,12 @@ body.resizing { cursor:col-resize; user-select:none; } body.resizing iframe { po
 .kebab { border:none; background:none; color:var(--mut); font-size:20px; line-height:1; padding:2px 8px; border-radius:6px; cursor:pointer; }
 .kebab:hover { background:var(--card); color:var(--acc); }
 .hdesc { background:var(--card); border-radius:10px; padding:8px 12px; margin:0 0 10px; color:var(--mut); white-space:pre-wrap; }
+
+.sbar { display:flex; gap:6px; } .sbar input { flex:1; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
+.sbar button { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:6px; padding:4px 14px; cursor:pointer; }
+.hit { padding:8px 10px; border-radius:8px; cursor:pointer; } .hit:hover { background:var(--card); }
+.hh { display:flex; gap:10px; align-items:baseline; } .hd { color:var(--mut); font-variant-numeric:tabular-nums; flex:none; } .hr { margin-left:auto; flex:none; max-width:45%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hh b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.hs { color:var(--mut); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+mark { background:#ffe28a; color:#1d1d1f; border-radius:2px; padding:0 1px; }
+.sbar select { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:6px; padding:4px 6px; }
