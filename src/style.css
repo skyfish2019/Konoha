@@ -34,9 +34,9 @@ svg text { fill:var(--fg); font-size:11px; }
 #view { display:flex; flex-direction:column; } #pane { flex:1; min-height:0; display:flex; } #pane pre { flex:1; margin:0; overflow:auto; }
 #fr { flex:1; border:1px solid var(--line); border-radius:6px; background:#fff; }
 
-.mdwrap { flex:1; overflow:auto; } .md { max-width:860px; line-height:1.7; font-size:14px; }
+.mdwrap { flex:1; overflow:auto; } .md { max-width:860px; line-height:1.7; font-size:15px; }
 .md h1,.md h2,.md h3 { margin:1.2em 0 .5em; } .md h1 { font-size:22px; border-bottom:1px solid var(--line); padding-bottom:4px; } .md h2 { font-size:18px; }
-.md pre { background:var(--card); padding:10px; border-radius:6px; overflow:auto; } .md code { background:var(--card); padding:1px 4px; border-radius:4px; font-size:12.5px; }
+.md pre { background:var(--card); padding:10px; border-radius:6px; overflow:auto; } .md code { background:var(--card); padding:1px 4px; border-radius:4px; font-size:13.5px; }
 .md pre code { padding:0; background:none; } .md table { border-collapse:collapse; } .md th,.md td { border:1px solid var(--line); padding:4px 8px; }
 .md blockquote { margin:0; padding:0 12px; border-left:3px solid var(--line); color:var(--mut); } .md a { color:var(--acc); } .md img { max-width:100%; }
 
