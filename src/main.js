@@ -8,7 +8,7 @@ const os = require('os');
 const { scanRoot, listDir } = require('./scanner');
 const { faviconFor } = require('./favicon');
 const { hostFor } = require('./viewhost');
-const { titleFor } = require('./title');
+const { titleFor, descFor } = require('./title');
 
 // 読み込むフォルダ。標準は ~/Konoha。変更は「ファイル → フォルダを選ぶ…」(設定は userData/settings.json に保存)。
 const DEFAULT_ROOT = path.join(os.homedir(), 'Konoha');
@@ -20,10 +20,14 @@ function loadRoot() {
   } catch {}
   return DEFAULT_ROOT;
 }
-function saveRoot(r) {
+function saveSettings(patch) { // 他の設定は残して、指定した項目だけ更新(undefined は削除)
   fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ root: r }, null, 2));
+  let cur = {}; try { cur = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) || {}; } catch {}
+  const next = { ...cur, ...patch };
+  for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2));
 }
+const saveRoot = (r) => saveSettings({ root: r });
 const ROOT = loadRoot();
 if (ROOT === DEFAULT_ROOT) { try { fs.mkdirSync(ROOT, { recursive: true }); } catch {} } // 標準フォルダは無ければ作る
 const MAX_READ = 512 * 1024;
@@ -117,10 +121,32 @@ ipcMain.handle('setDesc', (_e, p, text) => {
   fs.writeFileSync(tmp, JSON.stringify(descs, null, 2)); fs.renameSync(tmp, f);
   return descs;
 });
+// 右クリックと「⋮」ボタンで共通の、表示中のものに対するメニュー
+function viewMenu(selectionText) {
+  const send = (id) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('ctx-action', id); };
+    const s = ctxSpec, t = [];
+    if (selectionText) t.push({ role: 'copy', label: 'コピー' }, { type: 'separator' });
+    t.push({ label: '戻る', enabled: !!s.canBack, click: () => send('back') });
+    t.push({ label: '再読み込み', click: () => send('reload') });
+    t.push({ type: 'separator' });
+    if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
+    if (s.js) t.push({ label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: () => setJs(!jsOn) });
+    if (s.alias) t.push({ label: '別名を付ける・変更…', click: () => send('alias') });
+    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
+    if (s.pin) t.push({ label: s.pin === 'pin' ? '上部に固定' : '固定を解除', click: () => send('pin') });
+    if (s.desc) t.push({ label: '説明を編集…', click: () => send('desc') });
+    if (s.edit) t.push({ label: 'エディタで開く', click: () => send('edit') });
+    t.push({ label: 'Finderで表示', enabled: !!s.reveal, click: () => send('reveal') });
+  return t;
+}
+ipcMain.on('popup-menu', (e, x, y) => {
+  const w = BrowserWindow.fromWebContents(e.sender); if (!w) return;
+  Menu.buildFromTemplate(viewMenu('')).popup({ window: w, x: Math.round(x), y: Math.round(y) });
+});
 // 右クリックメニュー: レンダラから現在の状態を受け取り、ネイティブメニューを出す
 let jsOn = true; // 表示枠の JavaScript 実行可否(既定 ON。再起動で ON に戻る)
 const setJs = (v) => { jsOn = v; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('js-set', v); buildMenu(); };
-let ctxSpec = { canBack: false, source: null, reveal: false, alias: false, desc: false, pin: null, claude: false };
+let ctxSpec = { canBack: false, source: null, reveal: false, alias: false, desc: false, pin: null, claude: false, edit: false };
 ipcMain.on('ctx-state', (_e, s) => { ctxSpec = s || ctxSpec; });
 
 // 並び順(任意入れ替え)。mode: 'manual'(既定) | 'name'(A-Z)。親フォルダごとに子の並びを保存する。
@@ -182,6 +208,7 @@ ipcMain.handle('fileSize', (_e, p) => {
     return fs.statSync(real).size;
   } catch { return null; }
 });
+ipcMain.handle('htmlDesc', (_e, p) => (realInRoot(p) ? descFor(fs.realpathSync(p)) : null));
 ipcMain.handle('title', (_e, p) => (realInRoot(p) ? titleFor(fs.realpathSync(p)) : null));
 
 // 表示中のドキュメント内検索(⌘F)
@@ -297,6 +324,36 @@ ipcMain.handle('readText', (_e, p) => {
   finally { if (fd !== null) try { fs.closeSync(fd); } catch {} }
 });
 ipcMain.handle('favicon', (_e, p) => (realInRoot(p) ? faviconFor(fs.realpathSync(p)) : null));
+// 編集用アプリ: settings.json の "editor"(アプリ名)> 入っているコードエディタ > 既定のテキストエディタ。
+// 既定の TextEdit は .html を整形表示(リッチテキスト)で開いてしまうので、最後の手段にする。
+const EDITORS = ['Visual Studio Code', 'Cursor', 'Zed', 'Sublime Text', 'CotEditor', 'Nova', 'BBEdit', 'TextMate'];
+// "editor" は .app のフルパス(メニューで選んだもの)か、アプリ名(手書き)。
+function editorApp() {
+  let want = null;
+  try { want = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')).editor; } catch {}
+  const has = (n) => [`/Applications/${n}.app`, path.join(os.homedir(), 'Applications', `${n}.app`)].some((x) => fs.existsSync(x));
+  if (typeof want === 'string' && path.isAbsolute(want) && want.endsWith('.app') && fs.existsSync(want)) return { app: want, chosen: true };
+  if (typeof want === 'string' && /^[\w .-]+$/.test(want) && has(want)) return { app: want, chosen: true };
+  const auto = EDITORS.find(has);
+  return { app: auto || null, chosen: false };
+}
+const editorArgs = () => { const e = editorApp(); return e.app ? ['-a', e.app] : ['-t']; };
+const editorLabel = () => { const e = editorApp(); return e.app ? path.basename(e.app, '.app') : '既定(TextEdit)'; };
+async function chooseEditor(reset) {
+  if (!reset) {
+    const d = await dialog.showOpenDialog(mainWin, { title: '「エディタで開く」に使うアプリを選ぶ', defaultPath: '/Applications', properties: ['openFile'], filters: [{ name: 'アプリケーション', extensions: ['app'] }] });
+    if (d.canceled || !d.filePaths[0] || !d.filePaths[0].endsWith('.app')) return;
+    saveSettings({ editor: d.filePaths[0] });
+  } else saveSettings({ editor: undefined });
+  buildMenu();
+}
+// テキストエディタで開く(macOS の open -t = 既定のテキストエディタ)。ブラウザでなく編集用に開く。
+ipcMain.handle('editFile', (_e, p) => {
+  if (!realInRoot(p)) return;
+  const real = fs.realpathSync(p);
+  try { if (!fs.statSync(real).isFile()) return; } catch { return; }
+  execFile('open', [...editorArgs(), real], (err) => { if (err) console.error('editFile failed:', err.message); });
+});
 ipcMain.handle('reveal', (_e, p) => { if (realInRoot(p)) shell.showItemInFolder(fs.realpathSync(p)); });
 // 外部リンクは、アプリ本体(メインフレーム)からの明示操作だけ直接開く
 ipcMain.handle('openExternal', (e, url) => {
@@ -347,6 +404,9 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Finder で表示', click: () => act('reveal') },
       { type: 'separator' },
+      { label: `エディタを選ぶ…(現在: ${editorLabel()})`, click: () => chooseEditor(false) },
+      { label: '標準のエディタに戻す(自動で探す)', enabled: editorApp().chosen, click: () => chooseEditor(true) },
+      { type: 'separator' },
       { label: 'Konoha で見るフォルダを選ぶ…', click: () => chooseRoot(false) },
       { label: '標準のフォルダ(~/Konoha)に戻す', enabled: ROOT !== DEFAULT_ROOT, click: () => chooseRoot(true) },
       { type: 'separator' },
@@ -392,18 +452,7 @@ function createWindow() {
       Menu.buildFromTemplate([{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }]).popup({ window: win });
       return;
     }
-    const s = ctxSpec, t = [];
-    if (params.selectionText) t.push({ role: 'copy', label: 'コピー' }, { type: 'separator' });
-    t.push({ label: '戻る', enabled: !!s.canBack, click: () => send('back') });
-    t.push({ label: '再読み込み', click: () => send('reload') });
-    t.push({ type: 'separator' });
-    if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
-    if (s.js) t.push({ label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: () => setJs(!jsOn) });
-    if (s.alias) t.push({ label: '別名を付ける・変更…', click: () => send('alias') });
-    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
-    if (s.pin) t.push({ label: s.pin === 'pin' ? '上部に固定' : '固定を解除', click: () => send('pin') });
-    if (s.desc) t.push({ label: '説明を編集…', click: () => send('desc') });
-    t.push({ label: 'Finderで表示', enabled: !!s.reveal, click: () => send('reveal') });
+    const t = viewMenu(params.selectionText);
     Menu.buildFromTemplate(t).popup({ window: win });
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) confirmExternal(win, url); return { action: 'deny' }; });

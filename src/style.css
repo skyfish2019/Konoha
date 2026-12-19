@@ -43,10 +43,9 @@ svg text { fill:var(--fg); font-size:11px; }
 .aliasin { font:inherit; padding:1px 4px; border:1px solid var(--acc); border-radius:4px; background:var(--bg); color:var(--fg); min-width:160px; }
 .real { font-size:11px; margin-left:4px; }
 
-.desc { background:var(--card); border-radius:8px; padding:8px 10px; margin:0 0 10px; display:flex; gap:10px; align-items:flex-start; }
+.desc { background:none; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:0 0 10px; display:flex; gap:10px; align-items:flex-start; }
 .descbody { flex:1; white-space:pre-wrap; } .desc textarea { width:100%; font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--acc); border-radius:6px; padding:6px; }
 .desc button { border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:6px; padding:3px 10px; cursor:pointer; }
-.desc .pen { border:none; background:none; padding:2px 4px; opacity:0; transition:opacity .15s; color:var(--mut); } .desc:hover .pen { opacity:.8; } .desc .pen:hover { opacity:1; color:var(--acc); }
 .desc .mt { margin-top:6px; }
 .dcol { color:var(--mut); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
@@ -86,3 +85,7 @@ body.resizing { cursor:col-resize; user-select:none; } body.resizing iframe { po
 #imgbox { margin-top:12px; overflow:auto; } #imgbox img { cursor:zoom-in; background:repeating-conic-gradient(var(--card) 0 25%, transparent 0 50%) 0 0/16px 16px; }
 #imgbox.fit img { max-width:100%; max-height:calc(100vh - 160px); object-fit:contain; } #imgbox:not(.fit) img { cursor:zoom-out; }
 .sech.fold-h { cursor:pointer; user-select:none; } .sech.fold-h:hover { color:var(--fg); }
+.desc.empty { display:none; }
+.kebab { border:none; background:none; color:var(--mut); font-size:20px; line-height:1; padding:2px 8px; border-radius:6px; cursor:pointer; }
+.kebab:hover { background:var(--card); color:var(--acc); }
+.hdesc { background:var(--card); border-radius:10px; padding:8px 12px; margin:0 0 10px; color:var(--mut); white-space:pre-wrap; }

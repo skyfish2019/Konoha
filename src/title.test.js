@@ -1,6 +1,10 @@
 const assert = require('assert');
-const { titleOf } = require('./title');
+const { titleOf, descOf } = require('./title');
 assert.strictEqual(titleOf('<head><title>\n Hello &amp; World </title>'), 'Hello & World');
 assert.strictEqual(titleOf('<p>x</p>'), null);
 assert.strictEqual(titleOf('<title> </title>'), null);
+assert.strictEqual(descOf('<meta name="description" content="A &amp; B">'), 'A & B');
+assert.strictEqual(descOf("<meta content='逆順' NAME='Description'>"), '逆順');
+assert.strictEqual(descOf('<meta name="viewport" content="x"><title>t</title>'), null);
+assert.strictEqual(descOf('<meta name="description" content="  ">'), null);
 console.log('title ok');

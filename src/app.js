@@ -4,6 +4,7 @@ const fmtSize = (n) => n > 1e9 ? (n/1e9).toFixed(1)+' GB' : n > 1e6 ? (n/1e6).to
 const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ja-JP') : '-';
 let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[], ui:{ recents:[], last:null, expanded:[], recentClosed:false, side:300, sort:'updated', sortDir:'desc' } };
 const titleCache = {};
+const hdescCache = {}; // index.html の meta description(一覧のフォールバック用)
 // ディスク使用量は du で数えるので数秒かかる。先に画面を出し、数え終わったらサイズ(合計・一覧・並べ替え)を差し替える。
 async function loadDisk() {
   state.diskDone = false;
@@ -32,7 +33,7 @@ window.dev.onJs((v) => { jsOn = v; if (cur.tab === '表示' && cur.refresh) cur.
 window.dev.onOpenMd((p) => openFile({ name: p.split('/').pop(), path: p }));
 let aliasTarget = null; // 右クリックしたツリー行(フォルダ)
 function pushCtx() {
-  window.dev.ctxState({ canBack: nav.i > 0 || fhBack(), source: cur.toggle ? (cur.tab === 'ソース' ? 'hide' : 'show') : null, reveal: !!cur.reveal, alias: !!(aliasTarget || cur.alias), desc: !!cur.desc && !aliasTarget, pin: pinState(), claude: !!claudePath(), js: cur.tab === '表示' && !!cur.htmlPath });
+  window.dev.ctxState({ canBack: nav.i > 0 || fhBack(), source: cur.toggle ? (cur.tab === 'ソース' ? 'hide' : 'show') : null, reveal: !!cur.reveal, alias: !!(aliasTarget || cur.alias), desc: !!cur.desc && !aliasTarget, pin: pinState(), claude: !!claudePath(), edit: !!cur.edit, js: cur.tab === '表示' && !!cur.htmlPath });
   $('#back').disabled = !(nav.i > 0 || fhBack());
 }
 // 固定の対象: 右クリックしたツリーの最上位行、無ければ表示中のプロジェクト
@@ -86,6 +87,8 @@ async function goReload() {
     const r = await window.dev.scan();
     state.root = r.root; state.projects = r.projects; loadDisk();
     for (const k of Object.keys(favCache)) delete favCache[k];
+    for (const k of Object.keys(titleCache)) delete titleCache[k]; // <title> の変更も反映する
+    for (const k of Object.keys(hdescCache)) delete hdescCache[k];
     renderTree();
     if (cur.watch && cur.tab === '表示' && $('#fr')) window.dev.frameReload();  // 枠の中のページを開いたまま読み直す
     else { setCur({}); await fn(); }
@@ -99,13 +102,14 @@ const homeEntry = (v) => { const f = () => _setView(v); f.home = true; f.key = '
 // ---- 説明(最上位フォルダ用) ----
 function descHtml(p) {
   const d = state.descs[p];
-  const pen = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
-  return `<div class="desc" id="desc"><div class="descbody">${d ? esc(d) : '<span class="mut">説明なし ― 右クリックで追加</span>'}</div><button id="de" class="pen" title="説明を編集">${pen}</button></div>`;
+  // 説明がなければ何も出さない(編集は「⋮」または右クリックの「説明を編集…」から)
+  return `<div class="desc${d ? '' : ' empty'}" id="desc"><div class="descbody">${d ? esc(d) : ''}</div></div>`;
 }
 // 編集に入る: アイコン or 右クリック「説明を編集…」。外側クリックでは保存も破棄もしない(書きかけを失わない)。
 function editDesc(p) {
   const box = $('#desc'); if (!box) return;
   if ($('#dta')) { $('#dta').focus(); return; }
+  box.classList.remove('empty');
   box.innerHTML = `<div style="flex:1"><textarea id="dta" rows="4" placeholder="このフォルダの説明(Cmd+Enterで保存 / Escで取消)"></textarea><div class="mt"><button id="dsv">保存</button> <button id="dcn">取消</button></div></div>`;
   const ta = $('#dta'); ta.value = state.descs[p] || ''; ta.focus();
   const done = () => { box.outerHTML = descHtml(p); bindDesc(p); };
@@ -113,7 +117,12 @@ function editDesc(p) {
   $('#dsv').onclick = save; $('#dcn').onclick = done;
   ta.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && ev.metaKey) save(); else if (ev.key === 'Escape') done(); };
 }
-function bindDesc(p) { const b = $('#de'); if (b) b.onclick = () => editDesc(p); }
+function bindDesc() {} // 編集の入口は「⋮」と右クリックメニュー
+const KEBAB = '<button class="kebab" id="kb" title="メニュー(説明の編集 / エディタで開く など)">⋮</button>';
+$('#view').addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('#kb'); if (!b) return;
+  const r = b.getBoundingClientRect(); window.dev.popupMenu(r.left, r.bottom);
+});
 
 // その場で別名を編集する(Enterで保存 / Escで取消 / 空で別名を解除)
 function editAlias(el, p, name, done) {
@@ -226,7 +235,7 @@ function setupDnD(row, wrap) {
 function renderTree() {
   const q = $('#q').value.trim().toLowerCase();
   const box = $('#tree'); box.innerHTML = '';
-  const match = (p) => !q || p.name.toLowerCase().includes(q) || disp(p.path, '').toLowerCase().includes(q) || (state.descs[p.path] || '').toLowerCase().includes(q);
+  const match = (p) => !q || p.name.toLowerCase().includes(q) || disp(p.path, '').toLowerCase().includes(q) || (state.descs[p.path] || hdescCache[p.path] || '').toLowerCase().includes(q);
   const head = (t) => { const h = document.createElement('div'); h.className = 'sech'; h.textContent = t; return h; };
   // 上部: 固定したフォルダ(手動順 / ドラッグで並べ替え)
   box.appendChild(head('固定'));
@@ -272,6 +281,9 @@ async function loadFavicons() {
   await Promise.all(state.projects.filter((p) => p.hasIndexHtml && !(p.path in titleCache)).map(async (p) => {
     const t = await window.dev.title(p.path);
     titleCache[p.path] = t && t !== p.name ? t : '';
+  }));
+  await Promise.all(state.projects.filter((p) => p.hasIndexHtml && !(p.path in hdescCache)).map(async (p) => {
+    hdescCache[p.path] = (await window.dev.htmlDesc(p.path)) || '';
   }));
   renderTree(); render();
 }
@@ -352,7 +364,7 @@ function dashboard() {
     <div class="card"><b>${withClaude}</b><span>CLAUDE.md あり</span></div>
     <div class="card" title="ディスク使用量(Finder に近い値)。その他 = 直下のファイル・隠しフォルダ・一覧に出ない大型ツールのフォルダ"><b>${state.diskDone ? fmtSize(total) : '集計中…'}</b><span>合計サイズ${state.diskDone && state.other ? `(その他 ${fmtSize(state.other)} 含む)` : ''}</span></div></div>
     <h2>プロジェクト一覧</h2><table><tr>${th('name', '名前')}<th>説明</th>${th('started', '開始')}${th('updated', '更新')}${th('size', 'サイズ')}${th('files', 'ファイル')}</tr>
-    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
+    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${state.descs[p.path] ? esc(state.descs[p.path].split('\n')[0].slice(0, 60)) : hdescCache[p.path] ? `<span class="mut" title="index.html の meta description">${esc(hdescCache[p.path].slice(0, 60))}</span>` : ''}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
     <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。サイズは node_modules なども含むディスク使用量(Finder に近い値)。「その他」は、直下のファイル・隠しフォルダ(.venv など)・一覧に出ないフォルダの合計。ファイル数は、除外: node_modules / .git / venv / 大型ツール等で、1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
@@ -443,14 +455,15 @@ document.addEventListener('click', (ev) => {
 async function showHtml({ title, htmlPath, dir, proj, readme, claude, aliasPath }) {
   state.sel = htmlPath;
   const src = (await window.dev.readText(htmlPath)) ?? '';
+  const hdesc = aliasPath ? await window.dev.htmlDesc(aliasPath) : null; // HTML 自身の <meta description>(Konoha の説明とは別枠)
   const tabs = ['表示'].concat(readme ? ['README'] : []).concat(claude ? ['CLAUDE.md'] : []);
-  $('#view').innerHTML = `<div class="bar2"><b id="ttl">${aliasPath ? dispHtml(aliasPath, title) : esc(title)}</b></div>
+  $('#view').innerHTML = `<div class="bar2"><b id="ttl">${aliasPath ? dispHtml(aliasPath, title) : esc(title)}</b><span class="sp"></span>${KEBAB}</div>
     ${tabs.length > 1 ? `<div class="bar2">${tabs.map((t, n) => `<button class="tb${n ? '' : ' on'}" data-t="${t}">${t}</button>`).join('')}</div>` : ''}
-    ${aliasPath ? descHtml(aliasPath) : ''}<div id="pane"></div>`;
+    ${aliasPath ? descHtml(aliasPath) : ''}${hdesc ? `<div class="hdesc" title="index.html の meta description">${esc(hdesc)}</div>` : ''}<div id="pane"></div>`;
   if (aliasPath) bindDesc(aliasPath);
   const show = (t) => {
     document.querySelectorAll('.tb').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
-    setCur({ reveal: htmlPath, htmlPath, htmlName: aliasPath ? disp(aliasPath, title) : title, watch: dir || dirOf(htmlPath), alias: aliasPath, desc: aliasPath, aliasName: title, tab: t, refresh: () => show('表示'), toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
+    setCur({ reveal: htmlPath, edit: htmlPath, htmlPath, htmlName: aliasPath ? disp(aliasPath, title) : title, watch: dir || dirOf(htmlPath), alias: aliasPath, desc: aliasPath, aliasName: title, tab: t, refresh: () => show('表示'), toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
     const pane = $('#pane');
     if (t === '表示') { const u = viewerUrl(htmlPath); fh.depth = 0; window.dev.frameReset(); pane.innerHTML = `<iframe id="fr" sandbox="${jsOn ? 'allow-scripts' : ''}" src="${u}"></iframe>`; }
     else if (t === 'ソース') pane.innerHTML = `<pre>${esc(src)}</pre>`;
@@ -468,7 +481,7 @@ async function _openProject(p) {
   const claude = await read('CLAUDE.md');
   if (proj.hasIndexHtml) return showHtml({ title: proj.name, aliasPath: p, htmlPath: p + '/index.html', dir: p, proj, readme, claude });
   state.sel = p;
-  $('#view').innerHTML = `<h2 style="font-size:20px;margin-top:0"><span id="ttl">${dispHtml(p, proj.name)}</span></h2>
+  $('#view').innerHTML = `<h2 style="font-size:20px;margin-top:0;display:flex;align-items:center"><span id="ttl">${dispHtml(p, proj.name)}</span><span class="sp"></span>${KEBAB}</h2>
     <p><span class="mut">更新 ${fmtDate(proj.updated)} ・ ${proj.fileCount}${proj.truncated?'+':''}ファイル ・ ${fmtSize(proj.size)}</span></p>
     ${descHtml(p)}
     ${readme ? `<h2>README</h2>${renderMd(readme, p)}` : '<p class="mut">README なし</p>'}
@@ -482,7 +495,7 @@ async function showMd(e) {
   const src = (await window.dev.readText(e.path)) ?? '';
   $('#view').innerHTML = `<div class="bar2"><b>${esc(e.name)}</b></div><div id="pane"></div>`;
   const show = (t) => {
-    setCur({ reveal: e.path, tab: t, toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
+    setCur({ reveal: e.path, edit: e.path, tab: t, toggle: () => show(t === 'ソース' ? '表示' : 'ソース') });
     $('#pane').innerHTML = t === '表示' ? `<div class="mdwrap">${renderMd(src, dirOf(e.path))}</div>` : `<pre>${esc(src)}</pre>`;
   };
   show('表示');
@@ -518,7 +531,7 @@ async function _openFile(e) {
   state.sel = e.path;
   const t = await window.dev.readText(e.path);
   $('#view').innerHTML = `<h2 style="margin-top:0">${esc(e.name)}</h2><pre>${t === null ? '(読めないファイル)' : esc(t)}</pre>`;
-  setCur({ reveal: e.path });
+  setCur({ reveal: e.path, edit: t === null ? null : e.path });
 }
 
 $('#q').oninput = renderTree;
@@ -539,6 +552,7 @@ window.dev.onCtx((id) => {
   else if (id === 'pin') pinAction();
   else if (id === 'claude') { const p = claudePath(); if (p) window.dev.openClaude(p); }
   else if (id === 'desc' && cur.desc) editDesc(cur.desc);
+  else if (id === 'edit' && cur.edit) window.dev.editFile(cur.edit);
   else if (id === 'reveal' && cur.reveal) window.dev.reveal(cur.reveal);
 });
 // ---- サイドバー幅の調整(200px〜画面の半分 / ダブルクリックで初期値) ----

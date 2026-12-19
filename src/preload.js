@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('dev', {
   setAlias: (p, n) => ipcRenderer.invoke('setAlias', p, n),
   descs: () => ipcRenderer.invoke('descs'),
   setDesc: (p, t) => ipcRenderer.invoke('setDesc', p, t),
+  popupMenu: (x, y) => ipcRenderer.send('popup-menu', x, y),
   ctxState: (s) => ipcRenderer.send('ctx-state', s),
   onCtx: (cb) => ipcRenderer.on('ctx-action', (_e, id) => cb(id)),
   order: () => ipcRenderer.invoke('order'),
@@ -25,6 +26,7 @@ contextBridge.exposeInMainWorld('dev', {
   frameReload: () => ipcRenderer.send('frame-reload'),
   onOpenMd: (cb) => ipcRenderer.on('open-md', (_e, p) => cb(p)),
   fileSize: (p) => ipcRenderer.invoke('fileSize', p),
+  htmlDesc: (p) => ipcRenderer.invoke('htmlDesc', p),
   title: (p) => ipcRenderer.invoke('title', p),
   ui: () => ipcRenderer.invoke('ui'),
   setUi: (u) => ipcRenderer.invoke('setUi', u),
@@ -35,5 +37,6 @@ contextBridge.exposeInMainWorld('dev', {
   printPdf: (url, name) => ipcRenderer.invoke('printPdf', url, name),
   onPrint: (cb) => ipcRenderer.on('print', () => cb()),
   onJs: (cb) => ipcRenderer.on('js-set', (_e, v) => cb(v)),
+  editFile: (p) => ipcRenderer.invoke('editFile', p),
   reveal: (p) => ipcRenderer.invoke('reveal', p),
 });
