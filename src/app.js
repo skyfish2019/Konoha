@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 const fmtSize = (n) => n > 1e9 ? (n/1e9).toFixed(1)+' GB' : n > 1e6 ? (n/1e6).toFixed(1)+' MB' : n > 1e3 ? (n/1e3).toFixed(0)+' KB' : n+' B';
 const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ja-JP') : '-';
-let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[], ui:{ recents:[], last:null, expanded:[], side:300, sort:'updated', sortDir:'desc' } };
+let state = { root:'', projects:[], view:'dash', sel:null, sort:'updated', aliases:{}, descs:{}, order:{ mode:'manual', orders:{} }, pins:[], ui:{ recents:[], last:null, expanded:[], recentClosed:false, side:300, sort:'updated', sortDir:'desc' } };
 const titleCache = {};
 // 表示名: 別名があればそれ、なければフォルダ名(実体)
 // 別名 > index.html の <title> > フォルダ名 の順
@@ -67,7 +67,7 @@ function go(fn) {
 function goBack() {
   if (fhBack()) { window.dev.frameBack(); return; }  // 枠の中のページ履歴が先
   if (nav.i > 0) { nav.i--; setCur({}); nav.h[nav.i](); } }
-// 再読み込み = ~/Dev を再スキャンし(新規 index.html / favicon / フォルダの増減を反映)、表示中の画面を描き直す
+// 再読み込み = 読み込みフォルダを再スキャンし(新規 index.html / favicon / フォルダの増減を反映)、表示中の画面を描き直す
 async function goReload() {
   const fn = nav.h[nav.i]; if (!fn) return;
   const btn = $('#rel'); if (btn.disabled) return;
@@ -230,10 +230,14 @@ function renderTree() {
     el.ondragover = (ev) => { if (!fromAll()) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; clearDrop(); (hint || pinList).classList.add('hot'); };
     el.ondrop = async (ev) => { if (!fromAll()) return; ev.preventDefault(); const p = drag.path; clearDrop(); await pinInsert(p, null, false); };
   });
-  box.appendChild(head('最近'));
-  const rl = document.createElement('div'); rl.id = 'recentlist'; box.appendChild(rl); renderRecents();
+  // 「最近」は見出しのクリックで開閉(状態は保存)。閉じていても履歴は貯め続ける。
+  const rh = head(''); rh.classList.add('fold-h'); rh.title = 'クリックで開閉';
+  const rl = document.createElement('div'); rl.id = 'recentlist';
+  const paint = () => { const c = state.ui.recentClosed; rh.textContent = (c ? '▸ ' : '▾ ') + '最近'; rl.hidden = c; };
+  rh.onclick = () => { state.ui.recentClosed = !state.ui.recentClosed; saveUi(); paint(); };
+  paint(); box.appendChild(rh); box.appendChild(rl); renderRecents();
   // 下部: 全フォルダ(A-Z 固定)
-  box.appendChild(head('すべて (A-Z)'));
+  box.appendChild(head('すべて'));
   state.projects.filter(match).sort((a, b) => a.name.localeCompare(b.name))
     .forEach((p) => box.appendChild(makeNode({ name:p.name, path:p.path, dir:true, top:p }, true, 'all')));
 }
@@ -323,6 +327,8 @@ function bindRows() {
 
 function dashboard() {
   const P = state.projects;
+  if (!P.length) return `<h2>フォルダがまだありません</h2><p>読み込み元: <code>${esc(state.root)}</code></p>
+    <p class="mut">このフォルダの中にプロジェクト(フォルダ)を置くと、ここに並びます。別のフォルダを見たいときは、メニューの「ファイル → Konoha で見るフォルダを選ぶ…」から選べます。</p>`;
   const withReadme = P.filter((p) => p.hasReadme).length, withClaude = P.filter((p) => p.hasClaudeMd).length;
   const total = P.reduce((a, p) => a + p.size, 0);
   const { sort: sk, sortDir: sd } = state.ui;
@@ -336,7 +342,7 @@ function dashboard() {
     <div class="card"><b>${fmtSize(total)}</b><span>走査対象の合計</span></div></div>
     <h2>プロジェクト一覧</h2><table><tr>${th('name', '名前')}<th>説明</th>${th('started', '開始')}${th('updated', '更新')}${th('size', 'サイズ')}${th('files', 'ファイル')}</tr>
     ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${esc((state.descs[p.path] || '').split('\n')[0].slice(0, 60))}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
-    <p class="mut">フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。除外: node_modules / .git / venv / 大型ツール等。1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
+    <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。除外: node_modules / .git / venv / 大型ツール等。1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
 // GitHub 風の活動カレンダー: 全プロジェクトを合算した、日ごとの「更新されたファイル数」(直近約1年)。
@@ -373,11 +379,11 @@ function timeline() {
     <div id="tlday">${detail}</div>`;
 }
 
-// ~/Dev/<プロジェクト>/… を konoha://<プロジェクトのホスト>/… に変換(そのプロジェクトの外は読めない)
+// <読み込みフォルダ>/<プロジェクト>/… を konoha://<プロジェクトのホスト>/… に変換(そのプロジェクトの外は読めない)
 const viewerUrl = (p) => {
   if (!p.startsWith(state.root + '/')) return 'konoha://invalid/';
   const parts = p.slice(state.root.length + 1).split('/');
-  if (parts.length === 1) return 'konoha://root/' + encodeURIComponent(parts[0]); // ~/Dev 直下のファイル
+  if (parts.length === 1) return 'konoha://root/' + encodeURIComponent(parts[0]); // 読み込みフォルダ直下のファイル
   return 'konoha://' + hostFor(parts[0]) + '/' + parts.slice(1).map(encodeURIComponent).join('/');
 };
 let jsOn = true;
@@ -472,7 +478,30 @@ async function showMd(e) {
 }
 
 const openFile = (e) => { record({ path: e.path, name: e.name, dir: false }); const f = () => _openFile(e); f.key = 'f:' + e.path; go(f); };
+// 画像のプレビュー(表示だけ。svg は <img> なのでスクリプトは動かない)。クリックで「画面に収める / 原寸」を切り替え。
+const IMG_RE = /\.(png|jpe?g|gif|webp|svg|ico|avif|bmp)$/i;
+async function showImage(e) {
+  state.sel = e.path;
+  $('#view').innerHTML = `<div class="bar2"><b>${esc(e.name)}</b><span class="sp"></span><span class="mut" id="imeta"></span></div>
+    <div id="imgbox" class="fit"><img id="pimg" alt="${esc(e.name)}" title="クリックで原寸 / 画面に収める を切り替え"></div>`;
+  const im = $('#pimg'); let size = null;
+  const meta = () => { const m = $('#imeta'); if (m && state.sel === e.path) m.textContent = [im.naturalWidth ? `${im.naturalWidth} × ${im.naturalHeight} px` : '', size == null ? '' : fmtSize(size)].filter(Boolean).join(' ・ '); };
+  im.onload = meta;
+  im.onerror = () => { $('#imgbox').innerHTML = '<p class="mut">画像を表示できませんでした。右クリックの「Finder で表示」から開いてください。</p>'; };
+  im.onclick = () => $('#imgbox').classList.toggle('fit');
+  const load = () => { im.src = viewerUrl(e.path) + '?t=' + Date.now(); }; // 差し替えに追随できるよう毎回キャッシュを避ける
+  const loadSize = async () => { const n = await window.dev.fileSize(e.path); if (state.sel === e.path) { size = n; meta(); } };
+  load(); loadSize();
+  // 先に表示してからサイズを埋める。別のファイルへ移った後に遅れて描き直さない(state.sel で判定)。
+  setCur({ reveal: e.path, watch: dirOf(e.path), refresh: () => { load(); loadSize(); } });
+}
 async function _openFile(e) {
+  if (IMG_RE.test(e.name)) return showImage(e);
+  if (/\.(heic|heif)$/i.test(e.name)) {
+    state.sel = e.path;
+    $('#view').innerHTML = `<div class="bar2"><b>${esc(e.name)}</b></div><p class="mut">HEIC / HEIF はプレビューに対応していません。右クリックの「Finder で表示」から開いてください。</p>`;
+    setCur({ reveal: e.path }); return;
+  }
   if (/\.(md|markdown)$/i.test(e.name)) return showMd(e);
   if (/\.html?$/i.test(e.name)) return showHtml({ title: e.name, htmlPath: e.path });
   state.sel = e.path;
@@ -487,6 +516,7 @@ document.querySelectorAll('#tabs button[data-v]').forEach((b) => b.onclick = () 
 window.dev.onChanged(() => {
   const fr = $('#fr');
   if (cur.watch && cur.tab === '表示' && fr) window.dev.frameReload();
+  else if ($('#pimg') && cur.refresh && !cur.tab) cur.refresh(); // 表示中の画像が差し替わったら読み直す
 });
 $('#back').onclick = goBack;
 $('#rel').onclick = goReload;

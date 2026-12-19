@@ -10,7 +10,22 @@ const { faviconFor } = require('./favicon');
 const { hostFor } = require('./viewhost');
 const { titleFor } = require('./title');
 
-const ROOT = path.join(os.homedir(), 'Dev');
+// 読み込むフォルダ。標準は ~/Konoha。変更は「ファイル → フォルダを選ぶ…」(設定は userData/settings.json に保存)。
+const DEFAULT_ROOT = path.join(os.homedir(), 'Konoha');
+const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
+function loadRoot() {
+  try {
+    const r = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')).root;
+    if (typeof r === 'string' && path.isAbsolute(r) && fs.statSync(r).isDirectory()) return path.resolve(r);
+  } catch {}
+  return DEFAULT_ROOT;
+}
+function saveRoot(r) {
+  fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ root: r }, null, 2));
+}
+const ROOT = loadRoot();
+if (ROOT === DEFAULT_ROOT) { try { fs.mkdirSync(ROOT, { recursive: true }); } catch {} } // 標準フォルダは無ければ作る
 const MAX_READ = 512 * 1024;
 
 // ROOT配下のパスだけ許可(パストラバーサル対策)
@@ -29,8 +44,8 @@ function realInRoot(p) {
   } catch { return false; }
 }
 
-// konoha://<プロジェクトのホスト>/<プロジェクト内パス> 。ホストが ~/Dev 直下の1フォルダに対応し、そこより外は配信しない。
-// (host === 'root' は ~/Dev 直下のファイル(ルートの .md の画像など)専用で、サブフォルダは配信しない)
+// konoha://<プロジェクトのホスト>/<プロジェクト内パス> 。ホストが読み込みフォルダ直下の1フォルダに対応し、そこより外は配信しない。
+// (host === 'root' は読み込みフォルダ直下のファイル(ルートの .md の画像など)専用で、サブフォルダは配信しない)
 protocol.registerSchemesAsPrivileged([{ scheme: 'konoha', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 let hostCache = { at: 0, map: new Map() };
@@ -78,7 +93,7 @@ async function serveLocal(req) {
   } catch { return deny(404, 'not found'); }
 }
 
-// 別名はアプリ自身の設定ファイル(userData)にだけ保存する。~/Dev 側には書き込まない。
+// 別名はアプリ自身の設定ファイル(userData)にだけ保存する。読み込みフォルダ側には書き込まない。
 const ALIAS_FILE = () => path.join(app.getPath('userData'), 'aliases.json');
 let aliases = {};
 function loadAliases() { try { aliases = JSON.parse(fs.readFileSync(ALIAS_FILE(), 'utf8')) || {}; } catch { aliases = {}; } }
@@ -87,7 +102,7 @@ function saveAliases() {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(tmp, JSON.stringify(aliases, null, 2)); fs.renameSync(tmp, f);
 }
-// 最上位階層(~/Dev 直下)のフォルダ説明。これもアプリ自身の設定にだけ保存する。
+// 最上位階層(読み込みフォルダ直下)のフォルダ説明。これもアプリ自身の設定にだけ保存する。
 const DESC_FILE = () => path.join(app.getPath('userData'), 'descriptions.json');
 let descs = {};
 function loadDescs() { try { descs = JSON.parse(fs.readFileSync(DESC_FILE(), 'utf8')) || {}; } catch { descs = {}; } }
@@ -126,7 +141,7 @@ ipcMain.handle('setOrder', (_e, parent, list) => {
   fs.writeFileSync(tmp, JSON.stringify(order, null, 2)); fs.renameSync(tmp, f);
   return order;
 });
-// 固定フォルダ(サイドバー上部)。~/Dev 直下のフォルダだけ。順序つき。
+// 固定フォルダ(サイドバー上部)。読み込みフォルダ直下のフォルダだけ。順序つき。
 const PIN_FILE = () => path.join(app.getPath('userData'), 'pins.json');
 let pins = [];
 function loadPins() { try { const a = JSON.parse(fs.readFileSync(PIN_FILE(), 'utf8')); pins = Array.isArray(a) ? a : []; } catch { pins = []; } }
@@ -143,10 +158,10 @@ ipcMain.handle('setPins', (_e, list) => {
 const UI_FILE = () => path.join(app.getPath('userData'), 'ui.json');
 const strs = (a, n) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.length < 1000).slice(0, n) : []);
 const item = (o) => (o && typeof o.path === 'string' && typeof o.name === 'string' && o.path.length < 1000 ? { path: o.path, name: o.name.slice(0, 300), dir: !!o.dir } : null);
-let ui = { recents: [], last: null, expanded: [], side: 300, sort: 'updated', sortDir: 'desc' };
+let ui = { recents: [], last: null, expanded: [], recentClosed: false, side: 300, sort: 'updated', sortDir: 'desc' };
 function cleanUi(o) {
   o = o || {};
-  return { recents: (Array.isArray(o.recents) ? o.recents : []).map(item).filter(Boolean).slice(0, 20), last: item(o.last), expanded: strs(o.expanded, 2000), side: Number.isFinite(o.side) ? Math.min(2000, Math.max(0, o.side)) : 300,
+  return { recents: (Array.isArray(o.recents) ? o.recents : []).map(item).filter(Boolean).slice(0, 20), last: item(o.last), expanded: strs(o.expanded, 2000), recentClosed: !!o.recentClosed, side: Number.isFinite(o.side) ? Math.min(2000, Math.max(0, o.side)) : 300,
     sort: ['name', 'started', 'updated', 'size', 'files'].includes(o.sort) ? o.sort : 'updated', sortDir: o.sortDir === 'asc' ? 'asc' : 'desc' };
 }
 function loadUi() { try { ui = cleanUi(JSON.parse(fs.readFileSync(UI_FILE(), 'utf8'))); } catch { ui = cleanUi(); } }
@@ -157,6 +172,15 @@ ipcMain.handle('setUi', (_e, u) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(tmp, JSON.stringify(ui)); fs.renameSync(tmp, f);
   return ui;
+});
+// 画像の配信(serveLocal)と同じく、.で始まる名前を含むパスのサイズは返さない
+ipcMain.handle('fileSize', (_e, p) => {
+  try {
+    if (!realInRoot(p)) return null;
+    const real = fs.realpathSync(p);
+    if (path.relative(ROOT_REAL, real).split(path.sep).some((x) => x.startsWith('.'))) return null;
+    return fs.statSync(real).size;
+  } catch { return null; }
 });
 ipcMain.handle('title', (_e, p) => (realInRoot(p) ? titleFor(fs.realpathSync(p)) : null));
 
@@ -183,7 +207,7 @@ ipcMain.handle('printPdf', async (_e, url, name) => {
 });
 
 // 外部の Terminal で Claude Code を起動(ユーザーが右クリックで明示したときだけ)。
-// Konoha 自身は編集しない。対象は ~/Dev 配下のフォルダ(実体のパスで判定)に限る。
+// Konoha 自身は編集しない。対象は読み込みフォルダ配下のフォルダ(実体のパスで判定)に限る。
 ipcMain.handle('openClaude', (_e, dir) => {
   try {
     const real = fs.realpathSync(String(dir));
@@ -219,9 +243,24 @@ ipcMain.handle('setAlias', (_e, p, name) => {
 });
 
 ipcMain.handle('scan', () => ({ root: ROOT, projects: scanRoot(ROOT) }));
+// 読み込むフォルダの変更(ユーザーがメニューで明示したときだけ)。反映のためアプリを再起動する。
+async function chooseRoot(reset) {
+  let r = DEFAULT_ROOT;
+  if (!reset) {
+    const d = await dialog.showOpenDialog(mainWin, { title: 'Konoha で見るフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'], defaultPath: ROOT });
+    if (d.canceled || !d.filePaths[0]) return;
+    r = path.resolve(d.filePaths[0]);
+    if (r === path.parse(r).root || r === os.homedir()) {
+      dialog.showMessageBox(mainWin, { type: 'warning', buttons: ['OK'], message: 'そのフォルダは選べません', detail: 'ホームフォルダやディスク全体ではなく、プロジェクトをまとめたフォルダを選んでください。' });
+      return;
+    }
+  }
+  if (r === ROOT) return;
+  saveRoot(r); app.relaunch(); app.exit(0);
+}
 ipcMain.handle('listDir', (_e, p) => (realInRoot(p) ? listDir(fs.realpathSync(p)) : []));
 ipcMain.handle('readText', (_e, p) => {
-  if (!realInRoot(p)) return null; // シンボリックリンクの先が ~/Dev の外なら読まない
+  if (!realInRoot(p)) return null; // シンボリックリンクの先が読み込みフォルダの外なら読まない
   let fd = null;
   try {
     const rp = fs.realpathSync(p);
@@ -284,6 +323,9 @@ function buildMenu() {
       { label: 'PDF として書き出す…', accelerator: 'CmdOrCtrl+P', registerAccelerator: false, click: () => send('print') },
       { type: 'separator' },
       { label: 'Finder で表示', click: () => act('reveal') },
+      { type: 'separator' },
+      { label: 'Konoha で見るフォルダを選ぶ…', click: () => chooseRoot(false) },
+      { label: '標準のフォルダ(~/Konoha)に戻す', enabled: ROOT !== DEFAULT_ROOT, click: () => chooseRoot(true) },
       { type: 'separator' },
       { role: 'close', label: 'ウインドウを閉じる' } ] },
     { label: '編集', submenu: [
@@ -371,6 +413,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
+// 「Konoha について」: Electron ではなく Konoha 自身の名前とバージョン(package.json)を出す
+try {
+  const v = require('../package.json').version;
+  app.setAboutPanelOptions({ applicationName: 'Konoha', applicationVersion: v, version: '', credits: 'フォルダの中のプロジェクトを見るためのビュワー(読み取り専用)' });
+} catch {}
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // カメラ/位置情報などの権限要求は全て拒否
   session.defaultSession.setPermissionCheckHandler(() => false);

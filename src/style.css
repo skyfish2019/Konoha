@@ -83,3 +83,6 @@ span.tlc { background:#cdb594; } span.tlc.l1 { background:#b9dd8a; } span.tlc.l2
 #split { width:5px; margin:0 -2px; cursor:col-resize; flex:none; z-index:5; }
 #split:hover, body.resizing #split { background:var(--acc); opacity:.5; }
 body.resizing { cursor:col-resize; user-select:none; } body.resizing iframe { pointer-events:none; }
+#imgbox { margin-top:12px; overflow:auto; } #imgbox img { cursor:zoom-in; background:repeating-conic-gradient(var(--card) 0 25%, transparent 0 50%) 0 0/16px 16px; }
+#imgbox.fit img { max-width:100%; max-height:calc(100vh - 160px); object-fit:contain; } #imgbox:not(.fit) img { cursor:zoom-out; }
+.sech.fold-h { cursor:pointer; user-select:none; } .sech.fold-h:hover { color:var(--fg); }
