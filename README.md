@@ -36,7 +36,13 @@ Windows 10 以降の 64 ビット版が対象です。Node.js は要りません
 
 「Claude Code で開く」「Codex で開く」を使う場合は、`claude` / `codex` コマンドを別途インストールしてください。
 
-## 動かし方(ソースから)
+## インストール(macOS)
+
+Apple シリコン(M1 以降)の Mac、macOS 13 以降が対象です。
+
+1. [Releases](https://github.com/skyfish2019/Konoha/releases) から `Konoha-x.y.z-mac-arm64.zip` をダウンロードして展開し、`Konoha.app` を「アプリケーション」フォルダに移します。
+2. 一度開きます。Apple の公証を受けていないためブロックされるので、「システム設定 → プライバシーとセキュリティ」を開き、下の方にある「このまま開く」を選びます(初回だけです)。
+
 
 ```sh
 npm install
