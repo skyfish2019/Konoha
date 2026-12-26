@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('dev', {
   setOrder: (p, l) => ipcRenderer.invoke('setOrder', p, l),
   pins: () => ipcRenderer.invoke('pins'),
   setPins: (l) => ipcRenderer.invoke('setPins', l),
-  openClaude: (p) => ipcRenderer.invoke('openClaude', p),
+  openAgent: (p, tool) => ipcRenderer.invoke('openAgent', p, tool),
   watch: (d) => ipcRenderer.send('watch', d),
   onChanged: (cb) => ipcRenderer.on('fs-changed', () => cb()),
   openExternal: (u) => ipcRenderer.invoke('openExternal', u),

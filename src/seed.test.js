@@ -1,0 +1,21 @@
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { initRoot } = require('./seed');
+const { titleFor, descFor } = require('./title');
+const { faviconFor } = require('./favicon');
+const samples = path.join(__dirname, '..', 'samples');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'konoha-seed-'));
+const root = path.join(tmp, 'Konoha');
+assert.strictEqual(initRoot(root, samples), true);
+const cafe = path.join(root, 'Konoha喫茶');
+assert.strictEqual(titleFor(cafe), 'Konoha喫茶 — 木漏れ日の隠れ家');
+assert.ok(descFor(cafe).includes('架空'));
+assert.ok(faviconFor(cafe).startsWith('data:image/svg+xml,') && faviconFor(cafe).endsWith('%3C/svg%3E'));
+// 既にあるフォルダには何もしない(消したサンプルは復活しない)
+fs.rmSync(cafe, { recursive: true });
+assert.strictEqual(initRoot(root, samples), false);
+assert.ok(!fs.existsSync(cafe));
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log('seed ok');

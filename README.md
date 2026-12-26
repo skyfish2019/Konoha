@@ -1,6 +1,6 @@
 # Konoha
 
-Konoha は、プロジェクトをフォルダで管理する人のための HTML ビュワーです(macOS / Electron 製)。
+Konoha は、プロジェクトをフォルダで管理する人のための HTML ビュワーです(macOS・Windows / Electron 製)。
 
 フォルダを選ぶと、そのフォルダの「トップページ」が開きます。トップページには、フォルダ直下の `index.html` を使います。`index.html` がなければ `README.md` を表示するので、既存のプロジェクトもそのまま見られます。
 
@@ -20,7 +20,7 @@ Konoha は、プロジェクトをフォルダで管理する人のための HTM
 - プロジェクト検索
 - 各フォルダの `index.html` の favicon をアイコンとして表示
 - 「固定」欄に任意のフォルダを置いて、お気に入りとして管理
-- 選んだフォルダで、Terminal から Claude Code(`claude` コマンド)を起動
+- 選んだフォルダで、Claude Code(`claude` コマンド)や Codex(`codex` コマンド)をターミナルで起動
 
 ## 動かし方
 
@@ -28,19 +28,23 @@ Konoha は、プロジェクトをフォルダで管理する人のための HTM
 npm install
 npm start      # 開発起動
 npm test       # テスト
-npm run pack   # dist/mac-arm64/Konoha.app を生成(署名・公証なし)
+npm run pack   # macOS: dist/mac-arm64/Konoha.app を生成(署名・公証なし)
+npm run build:win -- --x64   # Windows: dist/ にインストーラーとポータブル版を生成(署名なし)
 ```
 
-要件: macOS、Node.js、(Claude Code の起動機能を使う場合)`claude` コマンド。
+要件: macOS または Windows 10 以降(64 ビット)、Node.js、(起動機能を使う場合)`claude` / `codex` コマンド。
+
+Windows では、⌘ の代わりに Ctrl を使います。「エディタで開く」は、VS Code などが見つからなければメモ帳を使います。
 
 ## 仕組みと制限
 
-- 読み込む場所は、標準では **`~/Konoha`** です(無ければ作ります)。メニューの「ファイル → Konoha で見るフォルダを選ぶ…」で好きなフォルダに変えられます(設定は userData の `settings.json`、変更するとアプリが再起動します)。
-- 読み込むフォルダ側のファイルは書き換えません。別名・説明文・並び順・ピンは、アプリ自身の設定ファイル(userData)にだけ保存します。
-- ただし「完全な読み取り専用」ではありません。右クリックで Claude Code を起動すると、Terminal でコマンドが走ります(起動後の操作はアプリの外です)。
+- 読み込む場所は、標準では **`~/Konoha`** です(無ければ作り、サンプルの「Konoha喫茶」を入れます)。メニューの「ファイル → Konoha で見るフォルダを選ぶ…」で好きなフォルダに変えられます(設定は userData の `settings.json`、変更するとアプリが再起動します)。
+- 読み込むフォルダ側のファイルは書き換えません(例外は、標準フォルダを新しく作るときに入れるサンプルだけです)。別名・説明文・並び順・ピンは、アプリ自身の設定ファイル(userData)にだけ保存します。
+- ただし「完全な読み取り専用」ではありません。右クリックで Claude Code や Codex を起動すると、ターミナルでコマンドが走ります(起動後の操作はアプリの外です)。
 - 配信は `konoha://` スキームで、プロジェクトのフォルダの外は読まない作りです。HTML 表示は CSP 付きの枠の中で行います。
 - **既知の制限:** favicon を data URI で指定する場合、URI の中にシングルクォート(`'`)があると読み込めません(例: `xmlns='http://…'`)。`%22` などにエスケープするか、画像ファイルで指定してください。
-- 署名・公証はしていません。動作確認は macOS(arm64)のみです。
+- 署名・公証はしていません。Windows では SmartScreen の警告が出ることがあります。動作確認は macOS(arm64)と Windows 10(x64)です。
+- Windows の制限: ネットワーク上のフォルダ(`\\server\share`)では Claude Code / Codex を起動できません。サイズ表示は `du` がないため、`node_modules` などの除外フォルダを含みません。
 
 ## `index.html` の置き方(推奨)
 

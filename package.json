@@ -5,8 +5,9 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node src/scanner.test.js && node src/favicon.test.js && node src/terminal.test.js && node src/title.test.js && node src/search.test.js",
-    "pack": "electron-builder --mac dir"
+    "test": "node src/platform.test.js && node src/editor.test.js && node src/scanner.test.js && node src/favicon.test.js && node src/terminal.test.js && node src/title.test.js && node src/search.test.js && node src/seed.test.js",
+    "pack": "electron-builder --mac dir",
+    "build:win": "electron-builder --win nsis portable"
   },
   "license": "MIT",
   "private": true,
@@ -18,7 +19,8 @@
     "appId": "jp.skyfish.konoha",
     "productName": "Konoha",
     "files": [
-      "src/**/*"
+      "src/**/*",
+      "samples/**/*"
     ],
     "directories": {
       "output": "dist"
@@ -29,8 +31,18 @@
       "target": "dir",
       "icon": "build/icon.icns",
       "extendInfo": {
-        "NSAppleEventsUsageDescription": "選んだフォルダで Claude Code を Terminal から起動するために使います。"
+        "NSAppleEventsUsageDescription": "選んだフォルダで Claude Code / Codex を Terminal から起動するために使います。"
       }
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     }
   },
   "dependencies": {

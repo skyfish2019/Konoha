@@ -30,7 +30,9 @@ const fhBack = () => fh.depth > 0 && cur.tab === '表示' && !!$('#fr');
 window.dev.onFrameDepth((n) => { fh.depth = n; pushCtx(); });
 // JavaScript の実行可否はメニュー(表示 / 右クリック)から切り替える。main が状態を持ち、ここへ通知する。
 window.dev.onJs((v) => { jsOn = v; if (cur.tab === '表示' && cur.refresh) cur.refresh(); });
-window.dev.onOpenMd((p) => openFile({ name: p.split('/').pop(), path: p }));
+window.dev.onOpenMd((p) => openFile({ name: baseName(p), path: p }));
+const isMac = /^Mac/.test(navigator.platform);
+const FM = isMac ? 'Finder' : 'エクスプローラー';
 let aliasTarget = null; // 右クリックしたツリー行(フォルダ)
 function pushCtx() {
   window.dev.ctxState({ canBack: nav.i > 0 || fhBack(), source: cur.toggle ? (cur.tab === 'ソース' ? 'hide' : 'show') : null, reveal: !!cur.reveal, alias: !!(aliasTarget || cur.alias), desc: !!cur.desc && !aliasTarget, pin: pinState(), claude: !!claudePath(), edit: !!cur.edit, js: cur.tab === '表示' && !!cur.htmlPath });
@@ -63,7 +65,7 @@ function markTarget(ev) {
   aliasTarget = row && row.dataset.dir === '1' ? { row } : null;
   pushCtx();
 }
-document.addEventListener('mousedown', (ev) => { if (ev.button === 2 || ev.ctrlKey) markTarget(ev); }, true);
+document.addEventListener('mousedown', (ev) => { if (ev.button === 2 || (isMac && ev.ctrlKey)) markTarget(ev); }, true);
 document.addEventListener('contextmenu', markTarget, true);
 window.addEventListener('blur', () => { aliasTarget = null; pushCtx(); }); // HTML表示枠へフォーカスが移ったら解除
 function aliasAction() {
@@ -110,12 +112,12 @@ function editDesc(p) {
   const box = $('#desc'); if (!box) return;
   if ($('#dta')) { $('#dta').focus(); return; }
   box.classList.remove('empty');
-  box.innerHTML = `<div style="flex:1"><textarea id="dta" rows="4" placeholder="このフォルダの説明(Cmd+Enterで保存 / Escで取消)"></textarea><div class="mt"><button id="dsv">保存</button> <button id="dcn">取消</button></div></div>`;
+  box.innerHTML = `<div style="flex:1"><textarea id="dta" rows="4" placeholder="このフォルダの説明(${isMac ? 'Cmd' : 'Ctrl'}+Enterで保存 / Escで取消)"></textarea><div class="mt"><button id="dsv">保存</button> <button id="dcn">取消</button></div></div>`;
   const ta = $('#dta'); ta.value = state.descs[p] || ''; ta.focus();
   const done = () => { box.outerHTML = descHtml(p); bindDesc(p); };
   const save = async () => { state.descs = await window.dev.setDesc(p, ta.value); done(); };
   $('#dsv').onclick = save; $('#dcn').onclick = done;
-  ta.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && ev.metaKey) save(); else if (ev.key === 'Escape') done(); };
+  ta.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && window.plat.isMod(isMac, ev.metaKey, ev.ctrlKey)) save(); else if (ev.key === 'Escape') done(); };
 }
 function bindDesc() {} // 編集の入口は「⋮」と右クリックメニュー
 const KEBAB = '<button class="kebab" id="kb" title="メニュー(説明の編集 / エディタで開く など)">⋮</button>';
@@ -394,10 +396,10 @@ function dashboard() {
     <div class="card"><b>${P.length}</b><span>プロジェクト</span></div>
     <div class="card"><b>${withReadme}</b><span>README あり</span></div>
     <div class="card"><b>${withClaude}</b><span>CLAUDE.md あり</span></div>
-    <div class="card" title="ディスク使用量(Finder に近い値)。その他 = 直下のファイル・隠しフォルダ・一覧に出ない大型ツールのフォルダ"><b>${state.diskDone ? fmtSize(total) : '集計中…'}</b><span>合計サイズ${state.diskDone && state.other ? `(その他 ${fmtSize(state.other)} 含む)` : ''}</span></div></div>
+    <div class="card" title="ディスク使用量(${FM} に近い値)。その他 = 直下のファイル・隠しフォルダ・一覧に出ない大型ツールのフォルダ"><b>${state.diskDone ? fmtSize(total) : '集計中…'}</b><span>合計サイズ${state.diskDone && state.other ? `(その他 ${fmtSize(state.other)} 含む)` : ''}</span></div></div>
     <h2>プロジェクト一覧</h2><table><tr>${th('name', '名前')}<th>説明</th>${th('started', '開始')}${th('updated', '更新')}${th('size', 'サイズ')}${th('files', 'ファイル')}</tr>
     ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${state.descs[p.path] ? esc(state.descs[p.path].split('\n')[0].slice(0, 60)) : hdescCache[p.path] ? `<span class="mut" title="index.html の meta description">${esc(hdescCache[p.path].slice(0, 60))}</span>` : ''}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
-    <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。サイズは node_modules なども含むディスク使用量(Finder に近い値)。「その他」は、直下のファイル・隠しフォルダ(.venv など)・一覧に出ないフォルダの合計。ファイル数は、除外: node_modules / .git / venv / 大型ツール等で、1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
+    <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。サイズは node_modules なども含むディスク使用量(${FM} に近い値)。「その他」は、直下のファイル・隠しフォルダ(.venv など)・一覧に出ないフォルダの合計。ファイル数は、除外: node_modules / .git / venv / 大型ツール等で、1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
 // GitHub 風の活動カレンダー: 全プロジェクトを合算した、日ごとの「更新されたファイル数」(直近約1年)。
@@ -436,20 +438,19 @@ function timeline() {
 
 // <読み込みフォルダ>/<プロジェクト>/… を konoha://<プロジェクトのホスト>/… に変換(そのプロジェクトの外は読めない)
 const viewerUrl = (p) => {
-  if (!p.startsWith(state.root + '/')) return 'konoha://invalid/';
-  const parts = p.slice(state.root.length + 1).split('/');
+  // Node returns native Windows paths with backslashes, while the view URL
+  // mapping below uses URL-style forward slashes on every platform.
+  const root = state.root.replace(/\\/g, '/').replace(/\/+$/, '');
+  const full = p.replace(/\\/g, '/');
+  if (!full.startsWith(root + '/')) return 'konoha://invalid/';
+  const parts = full.slice(root.length + 1).split('/');
   if (parts.length === 1) return 'konoha://root/' + encodeURIComponent(parts[0]); // 読み込みフォルダ直下のファイル
   return 'konoha://' + hostFor(parts[0]) + '/' + parts.slice(1).map(encodeURIComponent).join('/');
 };
 let jsOn = true;
 
 // ---- Markdown ビューア(marked で変換 → DOMPurify で無害化 → 相対パスを書き換え) ----
-const dirOf = (p) => p.slice(0, p.lastIndexOf('/'));
-const safeDec = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; // 裸の % などで例外にしない
-const resolveRel = (dir, rel) => {
-  try { return safeDec(new URL(rel, 'konoha://local' + dir.split('/').map(encodeURIComponent).join('/') + '/').pathname); }
-  catch { return null; }
-};
+const { dirOf, baseName, resolveRel } = window.plat;
 function renderMd(text, baseDir) {
   try { return renderMdUnsafe(text, baseDir); }
   catch (err) { return `<div class="md"><p class="mut">(Markdown の整形に失敗したため、そのまま表示します)</p><pre>${esc(text || '')}</pre></div>`; }
@@ -480,7 +481,7 @@ document.addEventListener('click', (ev) => {
   if (!l) return;
   ev.preventDefault();
   if (l.dataset.ext) window.dev.openExternal(l.dataset.ext);
-  else if (l.dataset.rel) openFile({ name: l.dataset.rel.split('/').pop(), path: l.dataset.rel });
+  else if (l.dataset.rel) openFile({ name: baseName(l.dataset.rel), path: l.dataset.rel });
 });
 
 // HTML を標準でビューア表示。タブでソース/README に切り替え可能。
@@ -543,7 +544,7 @@ async function showImage(e) {
   const im = $('#pimg'); let size = null;
   const meta = () => { const m = $('#imeta'); if (m && state.sel === e.path) m.textContent = [im.naturalWidth ? `${im.naturalWidth} × ${im.naturalHeight} px` : '', size == null ? '' : fmtSize(size)].filter(Boolean).join(' ・ '); };
   im.onload = meta;
-  im.onerror = () => { $('#imgbox').innerHTML = '<p class="mut">画像を表示できませんでした。右クリックの「Finder で表示」から開いてください。</p>'; };
+  im.onerror = () => { $('#imgbox').innerHTML = '<p class="mut">画像を表示できませんでした。右クリックの「' + FM + 'で表示」から開いてください。</p>'; };
   im.onclick = () => $('#imgbox').classList.toggle('fit');
   const load = () => { im.src = viewerUrl(e.path) + '?t=' + Date.now(); }; // 差し替えに追随できるよう毎回キャッシュを避ける
   const loadSize = async () => { const n = await window.dev.fileSize(e.path); if (state.sel === e.path) { size = n; meta(); } };
@@ -555,7 +556,7 @@ async function _openFile(e) {
   if (IMG_RE.test(e.name)) return showImage(e);
   if (/\.(heic|heif)$/i.test(e.name)) {
     state.sel = e.path;
-    $('#view').innerHTML = `<div class="bar2"><b>${esc(e.name)}</b></div><p class="mut">HEIC / HEIF はプレビューに対応していません。右クリックの「Finder で表示」から開いてください。</p>`;
+    $('#view').innerHTML = `<div class="bar2"><b>${esc(e.name)}</b></div><p class="mut">HEIC / HEIF はプレビューに対応していません。右クリックの「${FM}で表示」から開いてください。</p>`;
     setCur({ reveal: e.path }); return;
   }
   if (/\.(md|markdown)$/i.test(e.name)) return showMd(e);
@@ -582,7 +583,7 @@ window.dev.onCtx((id) => {
   else if (id === 'source' && cur.toggle) cur.toggle();
   else if (id === 'alias') aliasAction();
   else if (id === 'pin') pinAction();
-  else if (id === 'claude') { const p = claudePath(); if (p) window.dev.openClaude(p); }
+  else if (id === 'claude' || id === 'codex') { const p = claudePath(); if (p) window.dev.openAgent(p, id); }
   else if (id === 'desc' && cur.desc) editDesc(cur.desc);
   else if (id === 'edit' && cur.edit) window.dev.editFile(cur.edit);
   else if (id === 'reveal' && cur.reveal) window.dev.reveal(cur.reveal);

@@ -1,15 +1,18 @@
 const { app, BrowserWindow, ipcMain, shell, protocol, net, Menu, dialog, session, webFrameMain } = require('electron');
 const { pathToFileURL } = require('url');
-const { execFile } = require('child_process');
-const { terminalArgs } = require('./terminal');
+const { execFile, spawn } = require('child_process');
+const { terminalArgs, winLaunch } = require('./terminal');
+const { winEditor, isExe, openDetached } = require('./editor');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { scanRoot, listDir } = require('./scanner');
 const { faviconFor } = require('./favicon');
 const { hostFor } = require('./viewhost');
+const { isNoise, isMod } = require('./platform');
 const { titleFor, descFor } = require('./title');
 const { searchRoot } = require('./search');
+const { initRoot } = require('./seed');
 
 // 読み込むフォルダ。標準は ~/Konoha。変更は「ファイル → フォルダを選ぶ…」(設定は userData/settings.json に保存)。
 const DEFAULT_ROOT = path.join(os.homedir(), 'Konoha');
@@ -30,8 +33,11 @@ function saveSettings(patch) { // 他の設定は残して、指定した項目�
 }
 const saveRoot = (r) => saveSettings({ root: r });
 const ROOT = loadRoot();
-if (ROOT === DEFAULT_ROOT) { try { fs.mkdirSync(ROOT, { recursive: true }); } catch {} } // 標準フォルダは無ければ作る
+// 標準フォルダは無ければ作り、そのときだけサンプル(Konoha喫茶)を入れる
+if (ROOT === DEFAULT_ROOT) { try { initRoot(ROOT, path.join(__dirname, '..', 'samples')); } catch (err) { console.error('initRoot failed:', err.message); } }
 const MAX_READ = 512 * 1024;
+const IS_WIN = process.platform === 'win32';
+const REVEAL = IS_WIN ? 'エクスプローラーで表示' : 'Finderで表示';
 
 // ROOT配下のパスだけ許可(パストラバーサル対策)
 function inRoot(p) {
@@ -138,8 +144,8 @@ function viewMenu(selectionText) {
     if (mg.length) t.push(...mg, { type: 'separator' });
     // 外へ渡す
     if (s.edit) t.push({ label: 'エディタで開く', click: () => send('edit') });
-    t.push({ label: 'Finderで表示', enabled: !!s.reveal, click: () => send('reveal') });
-    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') });
+    t.push({ label: REVEAL, enabled: !!s.reveal, click: () => send('reveal') });
+    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') }, { label: 'Codex で開く…', click: () => send('codex') });
     // 表示の詳細設定(末尾)
     if (s.source || s.js) t.push({ type: 'separator' });
     if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
@@ -242,15 +248,21 @@ ipcMain.handle('printPdf', async (_e, url, name) => {
   } catch { return false; } finally { w.destroy(); }
 });
 
-// 外部の Terminal で Claude Code を起動(ユーザーが右クリックで明示したときだけ)。
+// 外部のターミナルで Claude Code / Codex を起動(ユーザーが右クリックで明示したときだけ)。
 // Konoha 自身は編集しない。対象は読み込みフォルダ配下のフォルダ(実体のパスで判定)に限る。
-ipcMain.handle('openClaude', (_e, dir) => {
+ipcMain.handle('openAgent', (_e, dir, tool) => {
   try {
     const real = fs.realpathSync(String(dir));
     if (real === ROOT_REAL || !realInRoot(real) || !fs.statSync(real).isDirectory()) return false;
-    execFile('osascript', terminalArgs(real), (err) => { if (err) console.error('openClaude failed:', err.message); });
+    const done = (err) => { if (err) console.error('openAgent failed:', err.message); };
+    if (IS_WIN) { const w = winLaunch(real, tool); execFile(w.file, w.args, w.options, done); }
+    else execFile('osascript', terminalArgs(real, tool), done);
     return true;
-  } catch { return false; }
+  } catch (err) {
+    console.error('openAgent failed:', err.message);
+    if (IS_WIN && String(dir).startsWith('\\\\')) dialog.showMessageBox(mainWin, { type: 'warning', buttons: ['OK'], message: '起動できませんでした', detail: 'ネットワーク上のフォルダ(\\\\server\\share)では起動できません。' });
+    return false;
+  }
 });
 
 // 表示中プロジェクトの変更を監視(読み取りのみ)。変わったらレンダラへ通知して自動リロード。
@@ -262,7 +274,7 @@ ipcMain.on('watch', (e, dir) => {
     const real = fs.realpathSync(String(dir));
     if (real === ROOT_REAL || !realInRoot(real)) return;
     watcher = fs.watch(real, { recursive: true }, (_ev, f) => {
-      if (f && /(^|\/)(\.git|node_modules|\.DS_Store)(\/|$)/.test(String(f))) return;
+      if (f && isNoise(f)) return;
       clearTimeout(watchTimer);
       watchTimer = setTimeout(() => { if (!e.sender.isDestroyed()) e.sender.send('fs-changed'); }, 300);
     });
@@ -340,6 +352,7 @@ const EDITORS = ['Visual Studio Code', 'Cursor', 'Zed', 'Sublime Text', 'CotEdit
 function editorApp() {
   let want = null;
   try { want = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')).editor; } catch {}
+  if (IS_WIN) return winEditor(want, process.env, fs.existsSync);
   const has = (n) => [`/Applications/${n}.app`, path.join(os.homedir(), 'Applications', `${n}.app`)].some((x) => fs.existsSync(x));
   if (typeof want === 'string' && path.isAbsolute(want) && want.endsWith('.app') && fs.existsSync(want)) return { app: want, chosen: true };
   if (typeof want === 'string' && /^[\w .-]+$/.test(want) && has(want)) return { app: want, chosen: true };
@@ -347,11 +360,11 @@ function editorApp() {
   return { app: auto || null, chosen: false };
 }
 const editorArgs = () => { const e = editorApp(); return e.app ? ['-a', e.app] : ['-t']; };
-const editorLabel = () => { const e = editorApp(); return e.app ? path.basename(e.app, '.app') : '既定(TextEdit)'; };
+const editorLabel = () => { const e = editorApp(); return e.app ? path.basename(e.app, IS_WIN ? '.exe' : '.app') : '既定(TextEdit)'; };
 async function chooseEditor(reset) {
   if (!reset) {
-    const d = await dialog.showOpenDialog(mainWin, { title: '「エディタで開く」に使うアプリを選ぶ', defaultPath: '/Applications', properties: ['openFile'], filters: [{ name: 'アプリケーション', extensions: ['app'] }] });
-    if (d.canceled || !d.filePaths[0] || !d.filePaths[0].endsWith('.app')) return;
+    const d = await dialog.showOpenDialog(mainWin, { title: '「エディタで開く」に使うアプリを選ぶ', defaultPath: IS_WIN ? process.env.ProgramFiles : '/Applications', properties: ['openFile'], filters: [{ name: 'アプリケーション', extensions: [IS_WIN ? 'exe' : 'app'] }] });
+    if (d.canceled || !d.filePaths[0] || !(IS_WIN ? isExe(d.filePaths[0]) : d.filePaths[0].endsWith('.app'))) return;
     saveSettings({ editor: d.filePaths[0] });
   } else saveSettings({ editor: undefined });
   buildMenu();
@@ -361,7 +374,9 @@ ipcMain.handle('editFile', (_e, p) => {
   if (!realInRoot(p)) return;
   const real = fs.realpathSync(p);
   try { if (!fs.statSync(real).isFile()) return; } catch { return; }
-  execFile('open', [...editorArgs(), real], (err) => { if (err) console.error('editFile failed:', err.message); });
+  const done = (err) => { if (err) console.error('editFile failed:', err.message); };
+  if (IS_WIN) openDetached(spawn, editorApp().app, real, done); // Konoha を終了してもエディタは残す
+  else execFile('open', [...editorArgs(), real], done);
 });
 ipcMain.handle('reveal', (_e, p) => { if (realInRoot(p)) shell.showItemInFolder(fs.realpathSync(p)); });
 // 外部リンクは、アプリ本体(メインフレーム)からの明示操作だけ直接開く
@@ -411,7 +426,7 @@ function buildMenu() {
     { label: 'ファイル', submenu: [
       { label: 'PDF として書き出す…', accelerator: 'CmdOrCtrl+P', registerAccelerator: false, click: () => send('print') },
       { type: 'separator' },
-      { label: 'Finder で表示', click: () => act('reveal') },
+      { label: IS_WIN ? REVEAL : 'Finder で表示', click: () => act('reveal') },
       { type: 'separator' },
       { label: `エディタを選ぶ…(現在: ${editorLabel()})`, click: () => chooseEditor(false) },
       { label: '標準のエディタに戻す(自動で探す)', enabled: editorApp().chosen, click: () => chooseEditor(true) },
@@ -438,6 +453,12 @@ function buildMenu() {
     { label: 'ウインドウ', submenu: [
       { role: 'minimize', label: 'しまう' }, { role: 'zoom', label: '拡大 / 縮小(ウインドウ)' }, { type: 'separator' }, { role: 'front', label: 'すべてを手前に移動' } ] },
   ];
+  // Mac 専用の項目(サービス / 隠す / すべてを手前に)は Windows では出さない
+  if (IS_WIN) {
+    const macOnly = ['services', 'hide', 'hideothers', 'unhide', 'front'];
+    for (const top of t) top.submenu = top.submenu.filter((i) => !macOnly.includes(String(i.role).toLowerCase()))
+      .filter((i, n, a) => i.type !== 'separator' || (n > 0 && n < a.length - 1 && a[n - 1].type !== 'separator'));
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));
 }
 
@@ -451,7 +472,7 @@ function createWindow() {
   });
   const send = (id) => win.webContents.send('ctx-action', id);
   win.webContents.on('before-input-event', (e, i) => {
-    if (i.type !== 'keyDown' || !i.meta || i.alt || i.shift) return;
+    if (i.type !== 'keyDown' || !isMod(process.platform === 'darwin', i.meta, i.control) || i.alt || i.shift) return;
     if (i.key.toLowerCase() === 'f') { e.preventDefault(); win.webContents.send('find-open'); }
     else if (i.key.toLowerCase() === 'p') { e.preventDefault(); win.webContents.send('print'); }
   });
