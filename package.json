@@ -1,6 +1,6 @@
 {
   "name": "konoha",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "プロジェクトをフォルダで管理する人のための HTML ビュワー(index.html / README.md をトップページとして見る・読み取り専用)",
   "main": "src/main.js",
   "scripts": {
