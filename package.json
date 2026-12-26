@@ -29,7 +29,7 @@
       "category": "public.app-category.developer-tools",
       "identity": null,
       "target": "dir",
-      "icon": "build/icon.icns",
+      "icon": "build/icon-mac.icns",
       "extendInfo": {
         "NSAppleEventsUsageDescription": "選んだフォルダで Claude Code / Codex を Terminal から起動するために使います。"
       }

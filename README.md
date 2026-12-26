@@ -20,7 +20,7 @@ Konoha は、プロジェクトをフォルダで管理する人のための HTM
 - プロジェクト検索
 - 各フォルダの `index.html` の favicon をアイコンとして表示
 - 「固定」欄に任意のフォルダを置いて、お気に入りとして管理
-- 選んだフォルダで、Claude Code(`claude` コマンド)や Codex(`codex` コマンド)をターミナルで起動
+- 選んだフォルダで、Claude Code(`claude` コマンド)や Codex(`codex` コマンド)をターミナルで起動(使わない場合は、Konoha メニューの「Claude Code を使う」「Codex を使う」のチェックを外すと、右クリックメニューから消えます)
 
 ## インストール(Windows)
 

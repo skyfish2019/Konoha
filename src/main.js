@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell, protocol, net, Menu, dialog, session, webFrameMain } = require('electron');
 const { pathToFileURL } = require('url');
 const { execFile, spawn } = require('child_process');
-const { terminalArgs, winLaunch } = require('./terminal');
+const { TOOLS, enabledTools, terminalArgs, winLaunch } = require('./terminal');
 const { winEditor, isExe, openDetached } = require('./editor');
 const path = require('path');
 const fs = require('fs');
@@ -32,6 +32,14 @@ function saveSettings(patch) { // 他の設定は残して、指定した項目�
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2));
 }
 const saveRoot = (r) => saveSettings({ root: r });
+// Claude Code / Codex を使うかどうか(Konoha メニューで切り替える。使わないものは右クリックに出さない)
+const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+function loadAgents() {
+  let a; try { a = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')).agents; } catch {}
+  return Object.fromEntries(TOOLS.map((t) => [t, enabledTools(a).includes(t)]));
+}
+let agents = loadAgents();
+function setAgent(tool, on) { agents = { ...agents, [tool]: !!on }; saveSettings({ agents }); buildMenu(); }
 const ROOT = loadRoot();
 // 標準フォルダは無ければ作り、そのときだけサンプル(Konoha喫茶)を入れる
 if (ROOT === DEFAULT_ROOT) { try { initRoot(ROOT, path.join(__dirname, '..', 'samples')); } catch (err) { console.error('initRoot failed:', err.message); } }
@@ -145,7 +153,7 @@ function viewMenu(selectionText) {
     // 外へ渡す
     if (s.edit) t.push({ label: 'エディタで開く', click: () => send('edit') });
     t.push({ label: REVEAL, enabled: !!s.reveal, click: () => send('reveal') });
-    if (s.claude) t.push({ label: 'Claude Code で開く…', click: () => send('claude') }, { label: 'Codex で開く…', click: () => send('codex') });
+    if (s.claude) t.push(...enabledTools(agents).map((id) => ({ label: `${AGENT_NAMES[id]} で開く…`, click: () => send(id) })));
     // 表示の詳細設定(末尾)
     if (s.source || s.js) t.push({ type: 'separator' });
     if (s.source) t.push({ label: s.source === 'show' ? 'ソースを表示' : 'ソースを閉じる(表示に戻る)', click: () => send('source') });
@@ -252,6 +260,7 @@ ipcMain.handle('printPdf', async (_e, url, name) => {
 // Konoha 自身は編集しない。対象は読み込みフォルダ配下のフォルダ(実体のパスで判定)に限る。
 ipcMain.handle('openAgent', (_e, dir, tool) => {
   try {
+    if (!enabledTools(agents).includes(tool)) return false;
     const real = fs.realpathSync(String(dir));
     if (real === ROOT_REAL || !realInRoot(real) || !fs.statSync(real).isDirectory()) return false;
     const done = (err) => { if (err) console.error('openAgent failed:', err.message); };
@@ -420,6 +429,8 @@ function buildMenu() {
   const t = [
     { label: 'Konoha', submenu: [
       { role: 'about', label: 'Konoha について' }, { type: 'separator' },
+      ...TOOLS.map((id) => ({ label: `${AGENT_NAMES[id]} を使う`, type: 'checkbox', checked: agents[id], click: (mi) => setAgent(id, mi.checked) })),
+      { type: 'separator' },
       { role: 'services', label: 'サービス' }, { type: 'separator' },
       { role: 'hide', label: 'Konoha を隠す' }, { role: 'hideOthers', label: 'ほかを隠す' }, { role: 'unhide', label: 'すべてを表示' }, { type: 'separator' },
       { role: 'quit', label: 'Konoha を終了' } ] },

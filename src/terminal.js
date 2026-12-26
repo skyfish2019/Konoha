@@ -1,6 +1,8 @@
 // 外部のターミナルで、指定フォルダを開いて claude / codex を起動するための組み立て。
 // 起動できるコマンドは固定の2つだけ(呼び出し元の文字列はコマンドにしない)。
 const TOOLS = ['claude', 'codex'];
+// 右クリックメニューに出すツール。settings.json の "agents": { "codex": false } のように、false にしたものだけ隠す(既定は両方 ON)。
+const enabledTools = (agents) => TOOLS.filter((t) => agents?.[t] !== false);
 const checkTool = (tool) => { if (!TOOLS.includes(tool)) throw new Error('bad tool'); };
 
 // macOS: Terminal.app 用の AppleScript。パスはシェル用・AppleScript 用に二重にエスケープする(注入対策)。
@@ -28,4 +30,4 @@ function winLaunch(dir, tool, env = process.env) {
   };
 }
 
-module.exports = { TOOLS, shQuote, asQuote, terminalArgs, winLaunch };
+module.exports = { TOOLS, enabledTools, shQuote, asQuote, terminalArgs, winLaunch };
