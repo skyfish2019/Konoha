@@ -131,8 +131,8 @@ function createTermHost(deps) {
   on('term:input', fromView, (id, data) => { const s = sessions.get(id); if (s?.proc && typeof data === 'string') s.proc.write(data); });
   on('term:resize', fromView, (id, cols, rows) => {
     const s = sessions.get(id);
-    const ok = (n) => Number.isInteger(n) && n > 1 && n < 1000;
-    if (s?.proc && ok(cols) && ok(rows)) { try { s.proc.resize(cols, rows); } catch {} }
+    const ok = (n, min) => Number.isInteger(n) && n >= min && n < 1000;
+    if (s?.proc && ok(cols, 2) && ok(rows, 1)) { try { s.proc.resize(cols, rows); } catch {} }
   });
   on('term:close', fromView, (id) => { const s = sessions.get(id); if (s) { kill(s); sessions.delete(id); update(); } });
   on('term:hide', fromView, () => setOpen(false));

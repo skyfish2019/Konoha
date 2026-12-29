@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const NAMES = { claude: 'Claude Code', codex: 'Codex' };
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
-const { PRESETS, MIN_OPACITY, cleanLook, colors, rgba, isDark } = window.looks;
+const { PRESETS, MIN_OPACITY, MIN_FONT, MAX_FONT, cleanLook, colors, rgba, isDark } = window.looks;
 let look = cleanLook();
 // xterm の背景は透明にして、色は画面全体の背景(不透明度込み)で1回だけ塗る。RGB は文字色の計算用に合わせておく。
 function theme() {
@@ -20,7 +20,7 @@ function screenFor(id) {
   if (t) return t;
   const el = document.createElement('div'); el.className = 'screen'; $('#screens').appendChild(el);
   const term = new Terminal({
-    fontFamily: 'Menlo, "Hiragino Sans", monospace', fontSize: 12, scrollback: 5000, theme: theme(), allowTransparency: true, // Option は文字入力に使う(JIS キーボードの Option+¥ = \)
+    fontFamily: 'Menlo, "Hiragino Sans", monospace', fontSize: look.fontSize, scrollback: 5000, theme: theme(), allowTransparency: true, // Option は文字入力に使う(JIS キーボードの Option+¥ = \)
     linkHandler: { activate: (_e, url) => window.term.link(url) },
   });
   const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(el);
@@ -114,12 +114,14 @@ window.term.ready().then((s) => { if (!s) return; look = cleanLook(s.look); appl
 $('#hide').onclick = () => window.term.hide();
 $('#kill').onclick = () => { if (shown !== null) window.term.close(shown); };
 new ResizeObserver(fitShown).observe($('#screens'));
-// ---- 色と不透明度 ----
+// ---- 色・不透明度・文字サイズ ----
 function applyLook() {
   const { bg, fg } = colors(look, dark.matches), root = document.documentElement.style;
   root.setProperty('--bg', rgba(bg, look.opacity / 100)); root.setProperty('--fg', fg);
   root.colorScheme = isDark(bg) ? 'dark' : 'light';
-  for (const t of terms.values()) t.term.options.theme = theme();
+  for (const t of terms.values()) { t.term.options.theme = theme(); t.term.options.fontSize = look.fontSize; }
+  fitShown(); // 文字サイズが変わると行数・桁数も変わる(裏のセッションは表示するときに合わせる)
+  $('#font').value = look.fontSize; $('#smaller').disabled = look.fontSize <= MIN_FONT; $('#bigger').disabled = look.fontSize >= MAX_FONT;
   $('#preset').value = look.preset; $('#bg').value = bg; $('#fg').value = fg;
   $('#opacity').value = look.opacity; $('#opv').textContent = look.opacity + '%';
 }
@@ -130,6 +132,8 @@ function changeLook(patch) {
 }
 $('#preset').replaceChildren(...Object.entries(PRESETS).map(([k, p]) => new Option(p.label, k)));
 $('#opacity').min = MIN_OPACITY;
+$('#smaller').onclick = () => changeLook({ fontSize: look.fontSize - 1 });
+$('#bigger').onclick = () => changeLook({ fontSize: look.fontSize + 1 });
 $('#lookbtn').onclick = () => { $('#look').hidden = !$('#look').hidden; $('#lookbtn').classList.toggle('on', !$('#look').hidden); };
 // 色を直接選んだら「自分で指定」にする(もう一方は今の色を引き継ぐ)
 $('#preset').onchange = (e) => changeLook(e.target.value === 'custom' ? { preset: 'custom', ...colors(look, dark.matches) } : { preset: e.target.value });

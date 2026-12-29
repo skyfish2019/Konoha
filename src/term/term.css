@@ -23,6 +23,9 @@ button:disabled { opacity:.35; cursor:default; }
 #look input[type=color] { width:34px; height:20px; padding:0; border:1px solid var(--line); border-radius:4px; background:none; }
 #look select { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:6px; }
 #look .op input { width:120px; }
+#look .fs { display:flex; gap:5px; align-items:center; white-space:nowrap; }
+#look .fs button { width:24px; height:20px; padding:0; }
+#look .fs output { min-width:18px; text-align:center; }
 #tools { gap:8px; }
 /* 「終了 / 閉じる」と「×」は同じ大きさにする */
 #kill, #hide { width:52px; height:22px; padding:0; }

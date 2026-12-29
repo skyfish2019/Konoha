@@ -14,7 +14,7 @@
   <span id="tools"></span>
   <span class="sp"></span>
   <span id="others"></span>
-  <button id="lookbtn" title="色と透明度">表示</button>
+  <button id="lookbtn" title="色・文字サイズ・透明度">表示</button>
   <button id="kill" title="このセッションを終了">終了</button>
   <button id="hide" title="隠す(実行中のセッションは動き続けます)">×</button>
 </header>
@@ -22,6 +22,7 @@
   <label>配色 <select id="preset"></select></label>
   <label>背景 <input type="color" id="bg"></label>
   <label>文字 <input type="color" id="fg"></label>
+  <span class="fs">文字サイズ <button id="smaller" title="小さく">−</button> <output id="font"></output> <button id="bigger" title="大きく">＋</button></span>
   <label class="op">不透明度 <input type="range" id="opacity" max="100" step="5"> <span id="opv"></span></label>
 </div>
 <div id="screens"><p id="empty"></p></div>

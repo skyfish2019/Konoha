@@ -1,4 +1,4 @@
-// ターミナルの見た目(色と不透明度)。main(保存値の検査)と端末の画面で共用する。
+// ターミナルの見た目(色・不透明度・文字サイズ)。main(保存値の検査)と端末の画面で共用する。
 (() => {
   // auto はシステムのライト / ダークに合わせる
   const PRESETS = {
@@ -11,11 +11,13 @@
     custom: { label: '自分で指定' },
   };
   const MIN_OPACITY = 30;
+  const MIN_FONT = 9, MAX_FONT = 24, DEF_FONT = 12;
   const hex = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
   function cleanLook(o) {
     const preset = o && Object.hasOwn(PRESETS, o.preset) ? o.preset : 'auto';
     const opacity = Number.isFinite(o?.opacity) ? Math.round(Math.min(100, Math.max(MIN_OPACITY, o.opacity))) : 100;
-    return { preset, bg: hex(o?.bg, '#1c1c1e'), fg: hex(o?.fg, '#f5f5f7'), opacity };
+    const fontSize = Number.isFinite(o?.fontSize) ? Math.round(Math.min(MAX_FONT, Math.max(MIN_FONT, o.fontSize))) : DEF_FONT;
+    return { preset, bg: hex(o?.bg, '#1c1c1e'), fg: hex(o?.fg, '#f5f5f7'), opacity, fontSize };
   }
   function colors(look, systemDark) {
     if (look.preset === 'custom') return { bg: look.bg, fg: look.fg };
@@ -25,6 +27,6 @@
   const rgba = (h, a) => `rgba(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',')},${a})`;
   const isDark = (h) => [1, 3, 5].reduce((s, i, n) => s + parseInt(h.slice(i, i + 2), 16) * [0.299, 0.587, 0.114][n], 0) < 128;
 
-  const api = { PRESETS, MIN_OPACITY, cleanLook, colors, rgba, isDark };
+  const api = { PRESETS, MIN_OPACITY, MIN_FONT, MAX_FONT, cleanLook, colors, rgba, isDark };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else window.looks = api;
 })();
