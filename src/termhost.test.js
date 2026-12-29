@@ -20,4 +20,5 @@ assert.deepStrictEqual(colors(cleanLook(), false), { bg: '#ffffff', fg: '#1d1d1f
 assert.deepStrictEqual(colors(cleanLook({ preset: 'custom', bg: '#102030', fg: '#ABCDEF' }), false), { bg: '#102030', fg: '#abcdef' });
 assert.strictEqual(rgba('#102030', 0.5), 'rgba(16,32,48,0.5)');
 assert.ok(isDark('#000000') && !isDark('#ffffff'));
+assert.deepStrictEqual(colors(cleanLook({ preset: 'momiji' }), true), { bg: '#7e0127', fg: '#fff9eb' });
 console.log('termhost ok');

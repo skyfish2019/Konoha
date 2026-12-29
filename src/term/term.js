@@ -7,7 +7,7 @@ let look = cleanLook();
 // xterm の背景は透明にして、色は画面全体の背景(不透明度込み)で1回だけ塗る。RGB は文字色の計算用に合わせておく。
 function theme() {
   const { bg, fg } = colors(look, dark.matches);
-  return { background: rgba(bg, 0), foreground: fg, cursor: fg, cursorAccent: bg, selectionBackground: isDark(bg) ? '#4da3ff66' : '#0a64d844' };
+  return { background: rgba(bg, 0), foreground: fg, cursor: fg, cursorAccent: bg, selectionBackground: rgba(fg, 0.3) };
 }
 let state = { target: null, tools: [], sessions: [] };
 let shown = null; // 表示中のセッション id
@@ -20,7 +20,8 @@ function screenFor(id) {
   if (t) return t;
   const el = document.createElement('div'); el.className = 'screen'; $('#screens').appendChild(el);
   const term = new Terminal({
-    fontFamily: 'Menlo, "Hiragino Sans", monospace', fontSize: look.fontSize, scrollback: 5000, theme: theme(), allowTransparency: true, // Option は文字入力に使う(JIS キーボードの Option+¥ = \)
+    fontFamily: 'Menlo, "Hiragino Sans", monospace', fontSize: look.fontSize, scrollback: 5000, theme: theme(), allowTransparency: true, minimumContrastRatio: 3, // 濃い色の背景でも赤や青が沈まないようにする。
+    // Option は文字入力に使う(JIS キーボードの Option+¥ = \)
     linkHandler: { activate: (_e, url) => window.term.link(url) },
   });
   const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(el);
@@ -117,7 +118,7 @@ new ResizeObserver(fitShown).observe($('#screens'));
 // ---- 色・不透明度・文字サイズ ----
 function applyLook() {
   const { bg, fg } = colors(look, dark.matches), root = document.documentElement.style;
-  root.setProperty('--bg', rgba(bg, look.opacity / 100)); root.setProperty('--fg', fg);
+  root.setProperty('--bg', rgba(bg, look.opacity / 100)); root.setProperty('--fg', fg); root.setProperty('--solid', bg);
   root.colorScheme = isDark(bg) ? 'dark' : 'light';
   for (const t of terms.values()) { t.term.options.theme = theme(); t.term.options.fontSize = look.fontSize; }
   fitShown(); // 文字サイズが変わると行数・桁数も変わる(裏のセッションは表示するときに合わせる)

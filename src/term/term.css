@@ -1,15 +1,15 @@
-:root { color-scheme:light dark; --bg:#fff; --fg:#1d1d1f; --acc:#0a64d8; } /* --bg(不透明度込み)と --fg は term.js が設定する */
+:root { color-scheme:light dark; --bg:#fff; --fg:#1d1d1f; --solid:#fff; } /* --bg(不透明度込み)、--solid(不透明の背景色)、--fg は term.js が設定する */
 :root { --mut:color-mix(in srgb, var(--fg) 60%, transparent); --line:color-mix(in srgb, var(--fg) 22%, transparent); --card:color-mix(in srgb, var(--fg) 8%, transparent); }
 * { box-sizing:border-box; }
 body { margin:0; height:100vh; display:flex; flex-direction:column; overflow:hidden; font:13px -apple-system,"Hiragino Sans",sans-serif; background:var(--bg); color:var(--fg); }
 #grip { height:5px; flex:none; cursor:row-resize; border-top:1px solid var(--line); }
-#grip:hover, #grip.on { background:var(--acc); opacity:.5; }
+#grip:hover, #grip.on { background:var(--fg); opacity:.4; }
 header { display:flex; gap:6px; align-items:center; padding:2px 10px 6px; white-space:nowrap; overflow:hidden; }
 header b { overflow:hidden; text-overflow:ellipsis; max-width:30%; }
 .sp { flex:1; }
 #tools { display:flex; flex:none; }
 button { flex:none; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:6px; padding:2px 10px; cursor:pointer; }
-button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+button.on { background:color-mix(in srgb, var(--fg) 85%, var(--solid)); color:var(--solid); border-color:transparent; }
 button:disabled { opacity:.35; cursor:default; }
 #others { display:flex; min-width:0; overflow-x:auto; }
 #others button { font-size:11px; margin-left:4px; }
@@ -27,8 +27,11 @@ button:disabled { opacity:.35; cursor:default; }
 #look .fs button { width:24px; height:20px; padding:0; }
 #look .fs output { min-width:18px; text-align:center; }
 #tools { gap:8px; }
-/* 「終了 / 閉じる」と「×」は同じ大きさにする */
+input[type=range] { accent-color:var(--fg); }
+:focus-visible { outline:2px solid color-mix(in srgb, var(--fg) 60%, transparent); outline-offset:1px; }
+/* 「終了 / 閉じる」と「−」(隠す)は同じ大きさにする */
 #kill, #hide { width:52px; height:22px; padding:0; }
+#hide { font-size:16px; line-height:1; }
 /* xterm.css の黒い下地を消す(色は body の背景で塗る) */
 #screens .xterm .xterm-viewport, #screens .xterm .xterm-scrollable-element { background-color:transparent !important; }
 #screens .xterm .xterm-viewport { scrollbar-width:none; } /* 標準のスクロールバーは隠す(xterm 側のバーを使う) */

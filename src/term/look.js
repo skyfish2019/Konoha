@@ -3,8 +3,9 @@
   // auto はシステムのライト / ダークに合わせる
   const PRESETS = {
     auto: { label: 'システムに合わせる' },
-    dark: { label: 'ダーク', bg: '#1c1c1e', fg: '#f5f5f7' },
-    light: { label: 'ライト', bg: '#ffffff', fg: '#1d1d1f' },
+    light: { label: '白', bg: '#ffffff', fg: '#1d1d1f' },
+    dark: { label: '黒', bg: '#1c1c1e', fg: '#f5f5f7' },
+    momiji: { label: '紅葉(もみじ)', bg: '#7e0127', fg: '#fff9eb' },
     navy: { label: '紺', bg: '#0f1b33', fg: '#dbe7ff' },
     green: { label: '黒に緑', bg: '#000000', fg: '#5cf27a' },
     paper: { label: '生成り', bg: '#f6efdc', fg: '#3b3326' },
