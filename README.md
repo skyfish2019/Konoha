@@ -1,6 +1,7 @@
 # Konoha
 
 > **AI に作らせたプロジェクト、覚えていますか?**
+> 
 > Konoha は、フォルダを選ぶと「何を作っていて、どこまで進んだか」が分かり、そのまま Claude Code / Codex に続きを頼めるアプリです。
 
 Konoha は、プロジェクトをフォルダで管理する人のための HTML ビュワーです(macOS・Windows / Electron 製)。
