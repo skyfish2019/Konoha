@@ -13,7 +13,9 @@ body { margin:0; display:flex; height:100vh; font:13px -apple-system,"Hiragino S
 #main { flex:1; display:flex; flex-direction:column; min-width:0; }
 #tabs { display:flex; gap:6px; padding:10px; border-bottom:1px solid var(--line); }
 #tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
-#view { flex:1; overflow:auto; padding:16px; }
+#view { flex:1; min-height:0; overflow:auto; padding:16px; }
+#termslot { flex:none; height:min(var(--termh,300px), 70vh, calc(100vh - 180px)); } /* この矩形に端末の画面を重ねる */
+#termslot[hidden] { display:none; }
 .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin-bottom:18px; }
 .card { background:var(--card); border-radius:10px; padding:12px; } .card b { font-size:24px; display:block; }
 .card span { color:var(--mut); }
@@ -98,3 +100,13 @@ body.resizing { cursor:col-resize; user-select:none; } body.resizing iframe { po
 .hs { color:var(--mut); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 mark { background:#ffe28a; color:#1d1d1f; border-radius:2px; padding:0 1px; }
 .sbar select { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:6px; padding:4px 6px; }
+
+/* macOS は透明ウィンドウ: ターミナルの場所(#termslot)以外はすべて塗る */
+#titlebar { display:none; }
+html.mac, html.mac body { background:transparent; }
+html.mac body { padding-top:28px; }
+html.mac #titlebar { display:block; position:fixed; inset:0 0 auto 0; height:28px; line-height:27px; text-align:center; font-weight:600; color:var(--mut); background:var(--bg); border-bottom:1px solid var(--line); user-select:none; -webkit-app-region:drag; }
+html.mac #side, html.mac #split, html.mac #tabs, html.mac #view { background-color:var(--bg); }
+html.mac #findbar { top:36px; }
+html.mac #split:hover, html.mac body.resizing #split { background-color:var(--acc); opacity:1; } /* 半透明にすると後ろが透ける */
+.side-head input { -webkit-app-region:no-drag; } /* 親のドラッグ領域の中でもクリックで入力できるように */

@@ -40,4 +40,10 @@ contextBridge.exposeInMainWorld('dev', {
   onJs: (cb) => ipcRenderer.on('js-set', (_e, v) => cb(v)),
   editFile: (p) => ipcRenderer.invoke('editFile', p),
   reveal: (p) => ipcRenderer.invoke('reveal', p),
+  // 内蔵ターミナル: 本体の画面からできるのは、開閉・対象フォルダ・置き場所の通知だけ(起動と入力は端末の画面のみ)
+  termLayout: () => ipcRenderer.invoke('term-layout').catch(() => null),
+  termToggle: () => ipcRenderer.send('term-toggle'),
+  termTarget: (p) => ipcRenderer.send('term-target', p),
+  termBounds: (b) => ipcRenderer.send('term-bounds', b),
+  onTermLayout: (cb) => ipcRenderer.on('term-layout', (_e, l) => cb(l)),
 });

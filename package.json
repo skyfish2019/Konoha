@@ -5,18 +5,22 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node src/platform.test.js && node src/editor.test.js && node src/scanner.test.js && node src/favicon.test.js && node src/terminal.test.js && node src/title.test.js && node src/search.test.js && node src/seed.test.js",
+    "postinstall": "node build/postinstall.js",
+    "test": "node src/platform.test.js && node src/editor.test.js && node src/scanner.test.js && node src/favicon.test.js && node src/terminal.test.js && node src/title.test.js && node src/search.test.js && node src/seed.test.js && node src/termhost.test.js",
     "pack": "electron-builder --mac dir",
     "build:win": "electron-builder --win nsis portable"
   },
   "license": "MIT",
   "private": true,
   "devDependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "jp.skyfish.konoha",
+    "npmRebuild": false,
     "productName": "Konoha",
     "files": [
       "src/**/*",
@@ -26,6 +30,11 @@
       "output": "dist"
     },
     "mac": {
+      "files": [
+        "src/**/*",
+        "samples/**/*",
+        "!**/node_modules/node-pty/prebuilds/win32-*/**"
+      ],
       "category": "public.app-category.developer-tools",
       "identity": null,
       "target": "dir",
@@ -35,6 +44,11 @@
       }
     },
     "win": {
+      "files": [
+        "src/**/*",
+        "samples/**/*",
+        "!**/node_modules/node-pty/**"
+      ],
       "target": [
         "nsis",
         "portable"
@@ -47,6 +61,7 @@
   },
   "dependencies": {
     "dompurify": "^3.5.1",
-    "marked": "^18.4.1"
+    "marked": "^18.4.1",
+    "node-pty": "^1.1.0"
   }
 }

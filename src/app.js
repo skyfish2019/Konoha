@@ -32,6 +32,7 @@ window.dev.onFrameDepth((n) => { fh.depth = n; pushCtx(); });
 window.dev.onJs((v) => { jsOn = v; if (cur.tab === '表示' && cur.refresh) cur.refresh(); });
 window.dev.onOpenMd((p) => openFile({ name: baseName(p), path: p }));
 const isMac = /^Mac/.test(navigator.platform);
+document.documentElement.classList.toggle('mac', isMac);
 const FM = isMac ? 'Finder' : 'エクスプローラー';
 let aliasTarget = null; // 右クリックしたツリー行(フォルダ)
 function pushCtx() {
@@ -54,11 +55,15 @@ function claudePath() {
   if (aliasTarget) return aliasTarget.row.dataset.dir === '1' ? aliasTarget.row.dataset.path : null;
   return cur.alias || null;
 }
-let watching = null;
+let watching = null, termDir = null; // termDir: 直前にターミナルへ知らせたフォルダ
 function setCur(c) {
   const w = c.watch || null;
   if (w !== watching) { watching = w; window.dev.watch(w); }
-  cur = c; aliasTarget = null; pushCtx(); }
+  cur = c; aliasTarget = null; pushCtx();
+  // ターミナルの対象: 表示中のプロジェクト / フォルダ、ファイルなら置かれているフォルダ(ダッシュボードでは直前のまま)
+  const dir = c.alias || (c.reveal && c.reveal !== state.root ? dirOf(c.reveal) : null);
+  if (dir && dir !== termDir) { termDir = dir; window.dev.termTarget(dir); } // タブ切り替えや再描画では知らせ直さない
+}
 // 右クリック直前に、別名の対象(ツリーのフォルダ行、無ければ表示中のプロジェクト)を決める
 function markTarget(ev) {
   const row = ev.target.closest && ev.target.closest('#tree .node');
@@ -75,11 +80,11 @@ function aliasAction() {
 }
 function go(fn) {
   const last = nav.h[nav.i];
-  if (fn.key && last && last.key === fn.key) { setCur({}); fn(); return; }
-  nav.h = nav.h.slice(0, nav.i + 1); nav.h.push(fn); nav.i++; setCur({}); fn(); }
+  if (fn.key && last && last.key === fn.key) { setCur({}); termDir = null; fn(); return; }
+  nav.h = nav.h.slice(0, nav.i + 1); nav.h.push(fn); nav.i++; setCur({}); termDir = null; fn(); }
 function goBack() {
   if (fhBack()) { window.dev.frameBack(); return; }  // 枠の中のページ履歴が先
-  if (nav.i > 0) { nav.i--; setCur({}); nav.h[nav.i](); } }
+  if (nav.i > 0) { nav.i--; setCur({}); termDir = null; nav.h[nav.i](); } }
 // 再読み込み = 読み込みフォルダを再スキャンし(新規 index.html / favicon / フォルダの増減を反映)、表示中の画面を描き直す
 async function goReload() {
   const fn = nav.h[nav.i]; if (!fn) return;
@@ -315,7 +320,7 @@ function makeNode(e, top, sect) {
     document.querySelectorAll('.node.sel').forEach((n) => n.classList.remove('sel'));
     row.classList.add('sel');
     if (e.dir && ev.target.closest('.arw')) { await setOpen(!open); setExpanded(ekey, open); }
-    else if (e.dir) { if (top) openProject(e.path); }
+    else if (e.dir) { if (top) openProject(e.path); window.dev.termTarget(e.path); }
     else openFile(e);
   };
   wrap.appendChild(row);
@@ -625,5 +630,20 @@ $('#fp').onclick = () => findGo(false, true); $('#fn').onclick = () => findGo(tr
 window.dev.onPrint(() => {
   if (cur.tab === '表示' && cur.htmlPath) window.dev.printPdf(viewerUrl(cur.htmlPath), cur.htmlName || 'document');
 });
+// ---- 内蔵ターミナル: 右下に場所だけ確保し、位置と大きさを main に知らせる ----
+(async () => {
+  const slot = $('#termslot'), btn = $('#termbtn');
+  const report = () => { const r = slot.getBoundingClientRect(); window.dev.termBounds({ x: r.x, y: r.y, width: r.width, height: r.height }); };
+  const applyTerm = (l) => {
+    slot.hidden = !l.open; btn.classList.toggle('on', l.open);
+    document.documentElement.style.setProperty('--termh', l.height + 'px'); report();
+  };
+  const l = await window.dev.termLayout(); if (!l) return; // macOS 以外はボタンも出さない
+  btn.hidden = false; btn.onclick = () => window.dev.termToggle();
+  window.dev.onTermLayout(applyTerm);
+  new ResizeObserver(report).observe(slot);
+  window.addEventListener('resize', report);
+  applyTerm(l);
+})();
 nav.h = [homeEntry('dash')]; nav.i = 0;
 load();

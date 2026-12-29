@@ -13,6 +13,7 @@ const { isNoise, isMod } = require('./platform');
 const { titleFor, descFor } = require('./title');
 const { searchRoot } = require('./search');
 const { initRoot } = require('./seed');
+const { createTermHost } = require('./termhost');
 
 // 読み込むフォルダ。標準は ~/Konoha。変更は「ファイル → フォルダを選ぶ…」(設定は userData/settings.json に保存)。
 const DEFAULT_ROOT = path.join(os.homedir(), 'Konoha');
@@ -39,7 +40,7 @@ function loadAgents() {
   return Object.fromEntries(TOOLS.map((t) => [t, enabledTools(a).includes(t)]));
 }
 let agents = loadAgents();
-function setAgent(tool, on) { agents = { ...agents, [tool]: !!on }; saveSettings({ agents }); buildMenu(); }
+function setAgent(tool, on) { agents = { ...agents, [tool]: !!on }; saveSettings({ agents }); buildMenu(); termHost?.refresh(); }
 const ROOT = loadRoot();
 // 標準フォルダは無ければ作り、そのときだけサンプル(Konoha喫茶)を入れる
 if (ROOT === DEFAULT_ROOT) { try { initRoot(ROOT, path.join(__dirname, '..', 'samples')); } catch (err) { console.error('initRoot failed:', err.message); } }
@@ -336,6 +337,7 @@ async function chooseRoot(reset) {
     }
   }
   if (r === ROOT) return;
+  if (termHost && !termHost.confirmStop('切り替える')) return;
   saveRoot(r); app.relaunch(); app.exit(0);
 }
 ipcMain.handle('listDir', (_e, p) => (realInRoot(p) ? listDir(fs.realpathSync(p)) : []));
@@ -406,6 +408,7 @@ async function confirmExternal(win, url) {
 
 // ---- 表示枠(iframe)の履歴 ----
 let mainWin = null, baseIdx = null, awaitInitial = false;
+let termHost = null; // 内蔵ターミナル(macOS のみ)
 const navIdx = (wc) => { try { return wc.navigationHistory.getActiveIndex(); } catch { return 0; } };
 function sendDepth(win) {
   if (!win || win.isDestroyed()) return;
@@ -449,12 +452,13 @@ function buildMenu() {
     { label: '編集', submenu: [
       { role: 'undo', label: '取り消す' }, { role: 'redo', label: 'やり直す' }, { type: 'separator' },
       { role: 'cut', label: 'カット' }, { role: 'copy', label: 'コピー' }, { role: 'paste', label: 'ペースト' }, { role: 'selectAll', label: 'すべてを選択' }, { type: 'separator' },
-      { label: 'ページ内を検索…', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => send('find-open') } ] },
+      { label: 'ページ内を検索…', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => { mainWin?.webContents.focus(); send('find-open'); } } ] },
     { label: '表示', submenu: [
       { label: '戻る', click: () => act('back') },
       { label: '再読み込み(フォルダを再スキャン)', click: () => act('reload') },
       { label: 'ソースの表示 / 切り替え', click: () => act('source') },
       { label: 'ページの JavaScript を実行する', type: 'checkbox', checked: jsOn, click: (mi) => setJs(mi.checked) },
+      ...(termHost ? [{ label: 'ターミナルを表示 / 隠す', accelerator: 'CmdOrCtrl+J', click: () => termHost.toggle() }] : []),
       { type: 'separator' },
       { role: 'resetZoom', label: '実際のサイズ' }, { role: 'zoomIn', label: '拡大' }, { role: 'zoomOut', label: '縮小' },
       { type: 'separator' },
@@ -476,6 +480,8 @@ function buildMenu() {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 820, title: 'Konoha',
+    // macOS: 内蔵ターミナルの背景を透かせるよう透明ウィンドウにする。タイトルバーは透けないように画面側で描く。
+    ...(process.platform === 'darwin' ? { transparent: true, backgroundColor: '#00000000', titleBarStyle: 'hidden' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -523,6 +529,7 @@ function createWindow() {
   };
   win.webContents.on('did-frame-navigate', (_e, url, _c, _t, isMainFrame, pid, rid) => { if (!isMainFrame && /^konoha:/i.test(url)) onChildNav(pid, rid); });
   win.webContents.on('did-navigate-in-page', (_e, url, isMainFrame, pid, rid) => { if (!isMainFrame) onChildNav(pid, rid); });
+  termHost?.attach(win);
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
@@ -534,5 +541,14 @@ try {
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // カメラ/位置情報などの権限要求は全て拒否
   session.defaultSession.setPermissionCheckHandler(() => false);
+  if (process.platform === 'darwin') termHost = createTermHost({
+    electron: require('electron'),
+    // 対象は読み込みフォルダ配下のフォルダ(実体のパスで判定)に限る。直下そのものは不可。
+    resolveDir: (p) => { try { const r = fs.realpathSync(String(p)); return r !== ROOT_REAL && realInRoot(r) && fs.statSync(r).isDirectory() ? r : null; } catch { return null; } },
+    enabled: () => enabledTools(agents),
+    load: () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')).terminal; } catch { return null; } },
+    save: (t) => saveSettings({ terminal: t }),
+    openExternal: confirmExternal,
+  });
   loadAliases(); loadDescs(); loadOrder(); loadPins(); loadUi(); protocol.handle('konoha', serveLocal); createWindow(); buildMenu(); });
 app.on('window-all-closed', () => app.quit());
