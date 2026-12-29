@@ -22,6 +22,12 @@
   // ショートカットの修飾キー: Mac は ⌘、それ以外は Ctrl
   const isMod = (mac, meta, ctrl) => !!(mac ? meta : ctrl);
 
-  const api = { isWinPath, dirOf, baseName, resolveRel, isNoise, isMod };
+  // 左の一覧の印: path のフォルダで実行中なら here、その中のフォルダで実行中なら inside にツール名を入れる
+  function runMark(path, list) {
+    const pick = (ok) => [...new Set(list.filter((s) => ok(s.dir)).map((s) => s.tool))];
+    return { here: pick((d) => d === path), inside: pick((d) => d.startsWith(path + '/')) };
+  }
+
+  const api = { isWinPath, dirOf, baseName, resolveRel, isNoise, isMod, runMark };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else window.plat = api;
 })();

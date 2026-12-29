@@ -45,5 +45,7 @@ contextBridge.exposeInMainWorld('dev', {
   termToggle: () => ipcRenderer.send('term-toggle'),
   termTarget: (p) => ipcRenderer.send('term-target', p),
   termBounds: (b) => ipcRenderer.send('term-bounds', b),
+  termRunning: () => ipcRenderer.invoke('term-running').catch(() => null),
+  onTermRunning: (cb) => ipcRenderer.on('term-running', (_e, l) => cb(l)),
   onTermLayout: (cb) => ipcRenderer.on('term-layout', (_e, l) => cb(l)),
 });

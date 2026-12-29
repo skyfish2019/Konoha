@@ -1,6 +1,9 @@
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const { faviconFor, findHref } = require('./favicon');
 assert.strictEqual(findHref('<link rel="shortcut icon" href="a.png">'), 'a.png');
+const quoted = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E";
+assert.strictEqual(findHref(`<link rel="icon" href="${quoted}">`), quoted);
+assert.strictEqual(findHref(`<link rel="icon" href='data:image/svg+xml,<svg a="1"></svg>'>`), 'data:image/svg+xml,<svg a="1"></svg>');
 const t = fs.mkdtempSync(path.join(os.tmpdir(), 'fav-'));
 fs.writeFileSync(path.join(t, 'index.html'), '<link rel="icon" href="i.png">');
 fs.writeFileSync(path.join(t, 'i.png'), 'x');

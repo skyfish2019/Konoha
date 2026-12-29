@@ -28,7 +28,7 @@ pre { background:var(--card); padding:12px; border-radius:8px; white-space:pre-w
 svg text { fill:var(--fg); font-size:11px; }
 .mut { color:var(--mut); }
 
-.fav { width:14px; height:14px; vertical-align:-2px; object-fit:contain; }
+.fav { display:block; width:14px; height:14px; margin:0 auto; object-fit:contain; }
 
 .bar2 { display:flex; gap:6px; align-items:center; margin-bottom:8px; flex-wrap:wrap; } .sp { flex:1; }
 .bar2 button { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:6px; padding:3px 10px; cursor:pointer; }
@@ -55,6 +55,11 @@ svg text { fill:var(--fg); font-size:11px; }
 #tabs .ic:disabled { opacity:.35; cursor:default; } #tabs .gap { width:10px; }
 
 .node .arw { display:inline-block; width:16px; text-align:center; color:var(--mut); cursor:pointer; } .node .arw:hover { color:var(--acc); }
+/* 内蔵ターミナルで実行中のフォルダ: 左端の縦線。濃い線 = そのフォルダ / 薄い線 = 中のフォルダ */
+.node.run, .node.runin { position:relative; }
+.node.run::before, .node.runin::before { content:''; position:absolute; left:0; top:2px; bottom:2px; width:3px; border-radius:2px; background:#e8772e; }
+.node.runin::before { opacity:.4; }
+.node.sel.run::before, .node.sel.runin::before { background:#fff; }
 .node.dragging { opacity:.4; } .node.dropbefore { box-shadow:0 -2px 0 var(--acc); } .node.dropafter { box-shadow:0 2px 0 var(--acc); }
 
 .fold { position:relative; display:inline-block; width:16px; height:14px; margin-right:4px; vertical-align:-2px; }

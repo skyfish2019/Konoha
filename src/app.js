@@ -166,6 +166,22 @@ function record(e) {
   state.ui.recents = [it, ...state.ui.recents.filter((r) => r.path !== it.path)].slice(0, 10);
   state.ui.last = it; saveUi(); renderRecents();
 }
+// 内蔵ターミナルで Claude Code / Codex を実行中のフォルダ。一覧の行に印を付ける(一覧は作り直さず、開閉や選択を保つ)。
+let runningList = [];
+const TOOL_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+function markRun(row) {
+  const { here, inside } = window.plat.runMark(row.dataset.path, runningList);
+  const tools = here.length ? here : inside;
+  row.classList.toggle('run', here.length > 0);
+  row.classList.toggle('runin', !here.length && inside.length > 0);
+  // 説明は行のツールチップに足す(元の文は覚えておき、終了したら戻す)
+  if (row.dataset.tip === undefined) row.dataset.tip = row.title;
+  row.title = row.dataset.tip + (tools.length ? '\n' + (here.length ? '' : '中のフォルダで ') + tools.map((t) => TOOL_NAMES[t] || t).join(' / ') + ' 実行中' : '');
+}
+function setRunning(list) {
+  runningList = list || [];
+  document.querySelectorAll('#tree .node[data-path]').forEach(markRun);
+}
 function renderRecents() {
   const box = $('#recentlist'); if (!box) return;
   box.innerHTML = '';
@@ -174,6 +190,7 @@ function renderRecents() {
     const name = r.dir ? disp(r.path, r.name) : r.name;
     d.innerHTML = `<span class="arw">·</span><span class="lbl">${esc(name)}</span>`;
     d.title = r.path;
+    if (r.dir) { d.dataset.path = r.path; markRun(d); }
     d.onclick = () => (r.dir ? openProject(r.path) : openFile(r));
     box.appendChild(d);
   });
@@ -269,17 +286,13 @@ function renderTree() {
     .forEach((p) => box.appendChild(makeNode({ name:p.name, path:p.path, dir:true, top:p }, true, 'all')));
 }
 
-// フォルダ印: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。
-// favicon があれば、名前の後ろに小さく添える。
+// フォルダ印の位置は1つ: favicon があればそれ、なければフォルダ(青=Konoha対応(index.html あり) / 灰=非対応)。黄の点=README あり。
 const favCache = {};
 const FOLDER_SVG = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="currentColor"/></svg>';
 function folderIcon(p) {
+  const fav = p.hasIndexHtml && favCache[p.path];
   const tip = (p.hasIndexHtml ? 'Konoha対応(index.html あり)' : '非対応') + (p.hasReadme ? ' / README あり' : '');
-  return `<span class="fold ${p.hasIndexHtml ? 'blue' : 'gray'}${p.hasReadme ? ' rd' : ''}" title="${tip}">${FOLDER_SVG}</span>`;
-}
-function htmlMark(p) {
-  const f = p.hasIndexHtml && favCache[p.path];
-  return f ? `<img class="fav" src="${f}">` : '';
+  return `<span class="fold ${p.hasIndexHtml ? 'blue' : 'gray'}${p.hasReadme ? ' rd' : ''}" title="${tip}">${fav ? `<img class="fav" src="${esc(fav)}">` : FOLDER_SVG}</span>`;
 }
 async function loadFavicons() {
   await Promise.all(state.projects.filter((p) => p.hasIndexHtml && !(p.path in favCache)).map(async (p) => {
@@ -300,9 +313,8 @@ function makeNode(e, top, sect) {
   const row = document.createElement('div');
   row.className = 'node'; row.dataset.dir = e.dir ? '1' : '0'; row.dataset.path = e.path; row.dataset.top = top ? '1' : '0'; row.dataset.sect = sect || '';
   const icon = () => (e.top ? folderIcon(e.top) : e.dir ? folderIcon({}) : '');
-  const mark = () => (e.top ? htmlMark(e.top) : '');
   // ▸/▾ だけが展開トグル。タイトルのクリックは「開く」だけ。
-  const label = (open) => `<span class="arw">${e.dir ? (open ? '▾' : '▸') : '·'}</span>${icon()}<span class="lbl">${dispHtml(e.path, e.name)} ${mark()}</span>`;
+  const label = (open) => `<span class="arw">${e.dir ? (open ? '▾' : '▸') : '·'}</span>${icon()}<span class="lbl">${dispHtml(e.path, e.name)}</span>`;
   row.innerHTML = label(false); row.title = e.dir ? e.path + '(ダブルクリックで別名 / ドラッグで並べ替え)' + (state.descs[e.path] ? '\n' + state.descs[e.path] : '') : e.path;
   row.ondblclick = (ev) => { if (!e.dir) return; ev.stopPropagation(); editAlias(row, e.path, e.name, () => { row.innerHTML = label(open); if (top) { renderTree(); render(); } }); };
   let kids = null, open = false;
@@ -324,6 +336,7 @@ function makeNode(e, top, sect) {
     else openFile(e);
   };
   wrap.appendChild(row);
+  markRun(row);
   setupDnD(row, wrap);
   if (e.dir && state.ui.expanded.includes(ekey)) setOpen(true);
   return wrap;
@@ -403,7 +416,7 @@ function dashboard() {
     <div class="card"><b>${withClaude}</b><span>CLAUDE.md あり</span></div>
     <div class="card" title="ディスク使用量(${FM} に近い値)。その他 = 直下のファイル・隠しフォルダ・一覧に出ない大型ツールのフォルダ"><b>${state.diskDone ? fmtSize(total) : '集計中…'}</b><span>合計サイズ${state.diskDone && state.other ? `(その他 ${fmtSize(state.other)} 含む)` : ''}</span></div></div>
     <h2>プロジェクト一覧</h2><table><tr>${th('name', '名前')}<th>説明</th>${th('started', '開始')}${th('updated', '更新')}${th('size', 'サイズ')}${th('files', 'ファイル')}</tr>
-    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)} ${htmlMark(p)}</td><td class="dcol">${state.descs[p.path] ? esc(state.descs[p.path].split('\n')[0].slice(0, 60)) : hdescCache[p.path] ? `<span class="mut" title="index.html の meta description">${esc(hdescCache[p.path].slice(0, 60))}</span>` : ''}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
+    ${sorted.map((p) => `<tr class="row" data-p="${esc(p.path)}"><td>${folderIcon(p)}${dispHtml(p.path, p.name)}</td><td class="dcol">${state.descs[p.path] ? esc(state.descs[p.path].split('\n')[0].slice(0, 60)) : hdescCache[p.path] ? `<span class="mut" title="index.html の meta description">${esc(hdescCache[p.path].slice(0, 60))}</span>` : ''}</td><td>${fmtDate(p.started)}</td><td>${fmtDate(p.updated)}</td><td>${fmtSize(p.size)}</td><td>${p.fileCount}${p.truncated?'+':''}</td></tr>`).join('')}</table>
     <p class="mut">読み込み元: ${esc(state.root)} ・ フォルダ: 青=Konoha対応(index.html あり) / 灰=非対応 / 黄の点=README あり。サイズは node_modules なども含むディスク使用量(${FM} に近い値)。「その他」は、直下のファイル・隠しフォルダ(.venv など)・一覧に出ないフォルダの合計。ファイル数は、除外: node_modules / .git / venv / 大型ツール等で、1プロジェクト ${2000} ファイルで打ち切り(+表示)。</p>`;
 }
 
@@ -641,6 +654,8 @@ window.dev.onPrint(() => {
   const l = await window.dev.termLayout(); if (!l) return; // macOS 以外はボタンも出さない
   btn.hidden = false; btn.onclick = () => window.dev.termToggle();
   window.dev.onTermLayout(applyTerm);
+  window.dev.onTermRunning(setRunning);
+  setRunning(await window.dev.termRunning()); // 画面を読み直しても、実行中の印を戻す
   new ResizeObserver(report).observe(slot);
   window.addEventListener('resize', report);
   applyTerm(l);

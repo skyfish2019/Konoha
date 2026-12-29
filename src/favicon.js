@@ -6,11 +6,11 @@ const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 const MAX_BYTES = 256 * 1024;
 
 function findHref(html) {
-  const links = html.match(/<link\b[^>]*>/gi) || [];
+  const links = html.match(/<link\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || [];
   let icon = null, apple = null;
   for (const l of links) {
-    const rel = (l.match(/\brel\s*=\s*["']([^"']*)["']/i) || [])[1];
-    const href = (l.match(/\bhref\s*=\s*["']([^"']*)["']/i) || [])[1];
+    const rel = (l.match(/\brel\s*=\s*(["'])(.*?)\1/i) || [])[2];
+    const href = (l.match(/\bhref\s*=\s*(["'])(.*?)\1/i) || [])[2];
     if (!rel || !href) continue;
     const r = rel.toLowerCase();
     if (/\bicon\b/.test(r) && !r.includes('apple') && !icon) icon = href;

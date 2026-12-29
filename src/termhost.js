@@ -39,13 +39,16 @@ function createTermHost(deps) {
   const toView = (ch, v) => { if (view && ready && alive(view.webContents)) view.webContents.send(ch, v); };
   const toMain = (ch, v) => { if (win && !win.isDestroyed()) win.webContents.send(ch, v); };
   const running = () => [...sessions.values()].filter((s) => s.proc);
+  const listed = new Map(); // 実体パス → 本体の画面が使っているパス(シンボリックリンクの場合に違う)
+  const runningDirs = () => running().map((s) => ({ dir: listed.get(s.dir) || s.dir, tool: s.tool }));
   const snapshot = () => ({
     picks,
     target: target && { dir: target, name: path.basename(target) },
     tools: deps.enabled(),
     sessions: [...sessions.values()].map((s) => ({ id: s.id, dir: s.dir, name: path.basename(s.dir), tool: s.tool, running: !!s.proc })),
   });
-  const update = () => toView('term:state', snapshot());
+  // 本体の画面(左の一覧)には、実行中のフォルダとツールだけを知らせる
+  const update = () => { toView('term:state', snapshot()); toMain('term-running', runningDirs()); };
 
   // 透けた後ろをぼかす。効果はウィンドウ全体の下地にかかるが、端末以外は塗ってあるので端末の背景にだけ見える。
   function blur(show) {
@@ -107,7 +110,7 @@ function createTermHost(deps) {
     try { p.kill(); } catch {}
     setTimeout(() => { if (!exited) { try { p.kill('SIGKILL'); } catch {} } }, KILL_WAIT).unref?.(); // SIGHUP を無視する場合
   }
-  function killAll() { for (const s of sessions.values()) kill(s); sessions.clear(); }
+  function killAll() { for (const s of sessions.values()) kill(s); sessions.clear(); toMain('term-running', []); }
 
   // 同じフォルダ × 同じツールは1つ。終了済みなら作り直す。
   function start(tool) {
@@ -164,7 +167,8 @@ function createTermHost(deps) {
 
   handle('term-layout', fromMain, () => ({ open: layout.open, height: layout.height }));
   on('term-toggle', fromMain, () => setOpen(!layout.open));
-  on('term-target', fromMain, (p) => { const d = deps.resolveDir(p); if (d) { target = d; picks++; update(); } });
+  handle('term-running', fromMain, runningDirs);
+  on('term-target', fromMain, (p) => { const d = deps.resolveDir(p); if (d) { listed.set(d, p); target = d; picks++; update(); } });
   on('term-bounds', fromMain, (b) => {
     const ok = b && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(b[k]) && b[k] >= 0);
     const z = ok ? win.webContents.getZoomFactor() : 1; // CSS ピクセル → ウィンドウ座標
