@@ -1,6 +1,6 @@
 {
   "name": "konoha",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "プロジェクトをフォルダで管理する人のための HTML ビュワー(index.html / README.md をトップページとして見る・読み取り専用)",
   "main": "src/main.js",
   "scripts": {
@@ -33,7 +33,8 @@
       "files": [
         "src/**/*",
         "samples/**/*",
-        "!**/node_modules/node-pty/prebuilds/win32-*/**"
+        "!**/node_modules/node-pty/prebuilds/win32-*/**",
+        "!**/node_modules/koffi/{vendor,doc}/**"
       ],
       "category": "public.app-category.developer-tools",
       "identity": null,
@@ -47,7 +48,9 @@
       "files": [
         "src/**/*",
         "samples/**/*",
-        "!**/node_modules/node-pty/**"
+        "!**/node_modules/node-pty/**",
+        "!**/node_modules/koffi/**",
+        "!**/node_modules/@koromix/**"
       ],
       "target": [
         "nsis",
@@ -61,6 +64,7 @@
   },
   "dependencies": {
     "dompurify": "^3.5.1",
+    "koffi": "3.6.0",
     "marked": "^18.4.1",
     "node-pty": "^1.1.0"
   }

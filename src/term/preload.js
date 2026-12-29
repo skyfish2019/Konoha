@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('term', {
   drag: (dy) => ipcRenderer.send('term:drag', dy),
   dragEnd: () => ipcRenderer.send('term:drag-end'),
   look: (l) => ipcRenderer.send('term:look', l),
+  setAuto: (v) => ipcRenderer.send('term:set-auto', v),
+  onAuto: (cb) => ipcRenderer.on('term:auto', (_e, tool) => cb(tool)),
   link: (url) => ipcRenderer.send('term:link', url),
   onState: (cb) => ipcRenderer.on('term:state', (_e, s) => cb(s)),
   onData: (cb) => ipcRenderer.on('term:data', (_e, d) => cb(d)),

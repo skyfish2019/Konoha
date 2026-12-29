@@ -19,12 +19,14 @@
   <button id="hide" title="隠す(実行中のセッションは動き続けます)">−</button>
 </header>
 <div id="look" hidden>
+  <label title="「ターミナル」ボタンや ⌘J で開いたときに、選んでいるフォルダで起動します">開いたら起動 <select id="auto"><option value="claude">Claude Code</option><option value="codex">Codex</option><option value="off">しない</option></select></label>
   <label>配色 <select id="preset"></select></label>
   <label>背景 <input type="color" id="bg"></label>
   <label>文字 <input type="color" id="fg"></label>
   <span class="fs">文字サイズ <button id="smaller" title="小さく">−</button> <output id="font"></output> <button id="bigger" title="大きく">＋</button></span>
   <span class="fs">行の高さ <button id="tighter" title="詰める">−</button> <output id="line"></output> <button id="looser" title="広げる">＋</button></span>
   <label class="op">不透明度 <input type="range" id="opacity" max="100" step="5"> <span id="opv"></span></label>
+  <label class="op" title="透けた後ろをぼかす(不透明度が 100% のときは効きません)">ぼかし <input type="range" id="blur" min="0" max="100" step="1"> <span id="blurv"></span></label>
 </div>
 <div id="screens"><p id="empty"></p></div>
 <script src="../vendor/xterm.js"></script>

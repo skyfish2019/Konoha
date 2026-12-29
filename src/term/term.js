@@ -110,12 +110,23 @@ function setState(s) {
   else render();
 }
 window.term.onState(setState);
-window.term.ready().then((s) => { if (!s) return; look = cleanLook(s.look); applyLook(); setState(s); });
+// 開いたときの自動起動。このフォルダで実行中のものか、同じツールの終了済みのもの(エラー表示が残る)があれば、見せるだけにする。
+function autoStart(tool) {
+  if (!tool) return;
+  const here = sessionsHere();
+  const keep = here.filter((s) => s.running);
+  if (!keep.length) keep.push(...here.filter((s) => s.tool === tool));
+  if (!keep.length) open(tool);
+  else if (!keep.some((s) => s.id === shown)) show(keep[0].id);
+}
+window.term.onAuto(autoStart);
+$('#auto').onchange = (e) => window.term.setAuto(e.target.value);
+window.term.ready().then((s) => { if (!s) return; look = cleanLook(s.look); $('#auto').value = s.auto; applyLook(); setState(s); autoStart(s.start); });
 
 $('#hide').onclick = () => window.term.hide();
 $('#kill').onclick = () => { if (shown !== null) window.term.close(shown); };
 new ResizeObserver(fitShown).observe($('#screens'));
-// ---- 色・不透明度・文字サイズ・行の高さ ----
+// ---- 色・不透明度・ぼかし・文字サイズ・行の高さ ----
 function applyLook() {
   const { bg, fg } = colors(look, dark.matches), root = document.documentElement.style;
   root.setProperty('--bg', rgba(bg, look.opacity / 100)); root.setProperty('--fg', fg); root.setProperty('--solid', bg);
@@ -126,6 +137,7 @@ function applyLook() {
   $('#font').value = look.fontSize; $('#smaller').disabled = look.fontSize <= MIN_FONT; $('#bigger').disabled = look.fontSize >= MAX_FONT;
   $('#preset').value = look.preset; $('#bg').value = bg; $('#fg').value = fg;
   $('#opacity').value = look.opacity; $('#opv').textContent = look.opacity + '%';
+  $('#blur').value = look.blur; $('#blurv').textContent = look.blur + '%'; $('#blur').disabled = look.opacity >= 100;
 }
 let saveTimer = null;
 function changeLook(patch) {
@@ -144,6 +156,7 @@ $('#preset').onchange = (e) => changeLook(e.target.value === 'custom' ? { preset
 $('#bg').oninput = (e) => changeLook({ preset: 'custom', fg: colors(look, dark.matches).fg, bg: e.target.value });
 $('#fg').oninput = (e) => changeLook({ preset: 'custom', bg: colors(look, dark.matches).bg, fg: e.target.value });
 $('#opacity').oninput = (e) => changeLook({ opacity: Number(e.target.value) });
+$('#blur').oninput = (e) => changeLook({ blur: Number(e.target.value) });
 dark.onchange = applyLook;
 applyLook();
 

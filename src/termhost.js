@@ -3,6 +3,7 @@
 const path = require('path');
 const { TOOLS } = require('./terminal');
 const { cleanLook } = require('./term/look');
+const { toRadius, setWindowBlur } = require('./winblur');
 
 const MAX_SESSIONS = 8;
 const KILL_WAIT = 3000;
@@ -22,14 +23,17 @@ function spawnSpec(dir, tool, env = process.env) {
   return { file: e.SHELL || '/bin/zsh', args: ['-ilc', 'cd -- "$KONOHA_DIR" && ' + tool], options: { name: 'xterm-256color', cols: 80, rows: 24, cwd: dir, env: e } };
 }
 
+// 「ターミナル」を開いたときに自動で起動するもの。指定が無ければ Claude Code。
+const cleanAuto = (v) => (v === 'off' || TOOLS.includes(v) ? v : 'claude');
+
 // deps: { electron, resolveDir(p) → 実体パス or null, enabled() → ['claude', ...], load() → {open,height}, save(obj), openExternal(win, url) }
 function createTermHost(deps) {
   const { ipcMain, WebContentsView, dialog, Menu } = deps.electron;
   let win = null, view = null, ready = false, target = null, rect = null, nextId = 1, pty = null;
-  let picks = 0, wantFocus = false, drag = null;
+  let picks = 0, wantFocus = false, drag = null, radius = 0, wantStart = false;
   const sessions = new Map(); // id → { id, dir, tool, proc(null=終了済み) }
   const saved = deps.load() || {};
-  const layout = { open: !!saved.open, height: clampHeight(saved.height), look: cleanLook(saved.look) };
+  const layout = { open: !!saved.open, height: clampHeight(saved.height), look: cleanLook(saved.look), auto: cleanAuto(saved.auto) };
 
   const alive = (wc) => wc && !wc.isDestroyed();
   const toView = (ch, v) => { if (view && ready && alive(view.webContents)) view.webContents.send(ch, v); };
@@ -43,9 +47,17 @@ function createTermHost(deps) {
   });
   const update = () => toView('term:state', snapshot());
 
+  // 透けた後ろをぼかす。効果はウィンドウ全体の下地にかかるが、端末以外は塗ってあるので端末の背景にだけ見える。
+  function blur(show) {
+    const next = show && layout.look.opacity < 100 ? toRadius(layout.look.blur) : 0;
+    if (next === radius || !win || win.isDestroyed()) return;
+    if (setWindowBlur(win, next)) radius = next;
+  }
+
   function place() {
     if (!view) return;
     const show = layout.open && !!rect;
+    blur(show);
     view.setVisible(show);
     if (show) view.setBounds(rect);
     if (show && wantFocus) { wantFocus = false; view.webContents.focus(); }
@@ -66,6 +78,7 @@ function createTermHost(deps) {
   }
   function destroyView() {
     if (!view) return;
+    blur(false);
     try { win.contentView.removeChildView(view); view.webContents.close(); } catch {}
     view = null; ready = false;
   }
@@ -76,8 +89,14 @@ function createTermHost(deps) {
     toMain('term-layout', { open: layout.open, height: layout.height });
     place();
   }
+  // 開く操作のときだけ、自動起動するツールを1回だけ取り出す(フォルダの切り替えやアプリの起動では起動しない)
+  function takeAuto() {
+    const tool = wantStart && target && deps.enabled().includes(layout.auto) ? layout.auto : null;
+    wantStart = false; return tool;
+  }
   function setOpen(open) {
-    layout.open = !!open; wantFocus = layout.open; apply();
+    layout.open = !!open; wantFocus = layout.open; wantStart = layout.open; apply();
+    if (ready) { const tool = takeAuto(); if (tool) toView('term:auto', tool); } // 読み込み中なら term:ready で渡す
     if (!layout.open && alive(win?.webContents)) win.webContents.focus();
   }
 
@@ -125,8 +144,9 @@ function createTermHost(deps) {
   const on = (ch, check, fn) => ipcMain.on(ch, (e, ...a) => { if (check(e)) fn(...a); });
   const handle = (ch, check, fn) => ipcMain.handle(ch, (e, ...a) => (check(e) ? fn(...a) : null));
 
-  handle('term:ready', fromView, () => { ready = true; return { ...snapshot(), look: layout.look }; });
-  on('term:look', fromView, (l) => { layout.look = cleanLook(l); deps.save({ ...layout }); });
+  handle('term:ready', fromView, () => { ready = true; return { ...snapshot(), look: layout.look, auto: layout.auto, start: takeAuto() }; });
+  on('term:set-auto', fromView, (v) => { layout.auto = cleanAuto(v); deps.save({ ...layout }); });
+  on('term:look', fromView, (l) => { layout.look = cleanLook(l); deps.save({ ...layout }); place(); });
   handle('term:start', fromView, (tool) => start(tool));
   on('term:input', fromView, (id, data) => { const s = sessions.get(id); if (s?.proc && typeof data === 'string') s.proc.write(data); });
   on('term:resize', fromView, (id, cols, rows) => {
@@ -167,7 +187,7 @@ function createTermHost(deps) {
         if (confirmed) return;
         if (confirmStop('終了する')) confirmed = true; else e.preventDefault();
       });
-      w.on('closed', () => { killAll(); view = null; ready = false; win = null; rect = null; });
+      w.on('closed', () => { killAll(); view = null; ready = false; win = null; rect = null; radius = 0; });
       if (layout.open) ensureView();
     },
     toggle: () => setOpen(!layout.open),
@@ -176,4 +196,4 @@ function createTermHost(deps) {
   };
 }
 
-module.exports = { MAX_SESSIONS, clampHeight, spawnSpec, createTermHost };
+module.exports = { MAX_SESSIONS, clampHeight, cleanAuto, spawnSpec, createTermHost };
