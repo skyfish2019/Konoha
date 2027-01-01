@@ -42,7 +42,8 @@
       "target": "dir",
       "icon": "build/icon-mac.icns",
       "extendInfo": {
-        "NSAppleEventsUsageDescription": "選んだフォルダで Claude Code / Codex を Terminal から起動するために使います。"
+        "NSAppleEventsUsageDescription": "選んだフォルダで Claude Code / Codex を Terminal から起動するために使います。",
+        "NSLocalNetworkUsageDescription": "Konoha で開いたターミナルから、同じネットワーク内の機器(Raspberry Pi など)に接続するために使います。"
       }
     },
     "win": {
