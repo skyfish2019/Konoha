@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('term', {
   input: (id, data) => ipcRenderer.send('term:input', id, data),
   resize: (id, cols, rows) => ipcRenderer.send('term:resize', id, cols, rows),
   close: (id) => ipcRenderer.send('term:close', id),
+  focus: () => ipcRenderer.send('term:focus'),
   hide: () => ipcRenderer.send('term:hide'),
   dragStart: () => ipcRenderer.send('term:drag-start'),
   drag: (dy) => ipcRenderer.send('term:drag', dy),

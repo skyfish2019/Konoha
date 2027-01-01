@@ -109,7 +109,12 @@ function setState(s) {
   } else if (shown !== null && !state.sessions.some((x) => x.id === shown)) show(sessionsHere()[0]?.id ?? null);
   else render();
 }
-window.term.onState(setState);
+// 左で選んだフォルダのセッションが実行中なら、クリックし直さなくても入力できるようにする。
+window.term.onState((s) => {
+  const moved = s.picks !== state.picks;
+  setState(s);
+  if (moved && state.sessions.find((x) => x.id === shown)?.running) window.term.focus();
+});
 // 開いたときの自動起動。このフォルダで実行中のものか、同じツールの終了済みのもの(エラー表示が残る)があれば、見せるだけにする。
 function autoStart(tool) {
   if (!tool) return;

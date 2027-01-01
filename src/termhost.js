@@ -30,6 +30,7 @@ const cleanAuto = (v) => (v === 'off' || TOOLS.includes(v) ? v : 'claude');
 function createTermHost(deps) {
   const { ipcMain, WebContentsView, dialog, Menu } = deps.electron;
   let win = null, view = null, ready = false, target = null, rect = null, nextId = 1, pty = null;
+  let viewBlurred = 0;
   let picks = 0, wantFocus = false, drag = null, radius = 0, wantStart = false;
   const sessions = new Map(); // id → { id, dir, tool, proc(null=終了済み) }
   const saved = deps.load() || {};
@@ -71,6 +72,7 @@ function createTermHost(deps) {
     view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'term', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     view.setBackgroundColor('#00000000'); // 半透明の背景は端末の画面の CSS で塗る
     const wc = view.webContents;
+    wc.on('blur', () => { viewBlurred = Date.now(); });
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', (e) => e.preventDefault()); // ファイルのドロップ等で端末の画面を差し替えさせない
     wc.on('context-menu', () => Menu.buildFromTemplate([{ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }]).popup({ window: win }));
@@ -158,6 +160,7 @@ function createTermHost(deps) {
     if (s?.proc && ok(cols, 2) && ok(rows, 1)) { try { s.proc.resize(cols, rows); } catch {} }
   });
   on('term:close', fromView, (id) => { const s = sessions.get(id); if (s) { kill(s); sessions.delete(id); update(); } });
+  on('term:focus', fromView, () => { if (layout.open && rect && win.isFocused()) view.webContents.focus(); });
   on('term:hide', fromView, () => setOpen(false));
   // dy は画面上の移動量(上向きが正)。本体の画面の拡大率で CSS ピクセルに直す。
   on('term:drag-start', fromView, () => { if (rect) drag = { h: rect.height / win.webContents.getZoomFactor() }; });
@@ -191,6 +194,14 @@ function createTermHost(deps) {
         if (confirmed) return;
         if (confirmStop('終了する')) confirmed = true; else e.preventDefault();
       });
+      // macOS では、別のアプリから戻るとキー入力の宛先が本体の画面になる。離れる前が端末なら端末に戻す。
+      // ウィンドウの blur の時点では isFocused() が false なので、直前に端末の画面が blur したかで判定する。
+      let refocus = false;
+      w.on('blur', () => { refocus = Date.now() - viewBlurred < 200; });
+      w.on('focus', () => setImmediate(() => { // 本体の画面にフォーカスが移った後で戻す
+        if (refocus && layout.open && rect && view && alive(view.webContents)) view.webContents.focus();
+        refocus = false;
+      }));
       w.on('closed', () => { killAll(); view = null; ready = false; win = null; rect = null; radius = 0; });
       if (layout.open) ensureView();
     },
